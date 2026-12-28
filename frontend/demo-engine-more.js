@@ -164,7 +164,8 @@
   // ---------- reports ----------
   const TYPES = C.MOVE_LABEL;
   const REPORTS = { stock: 'ยอดคงเหลือตามคลัง', valuation: 'มูลค่าสต็อกตามหมวด', movements: 'ความเคลื่อนไหวสินค้า', reorder: 'สินค้าที่ควรสั่งซื้อ',
-    expiry: 'ล็อตใกล้หมดอายุ', sales: 'ยอดขายตามสินค้า', counts: 'ผลการตรวจนับ' };
+    expiry: 'ล็อตใกล้หมดอายุ', sales: 'ยอดขายตามสินค้า', counts: 'ผลการตรวจนับ', returns: 'คืนของและตัดของเสีย' };
+  const REASONS = { EXPIRED: 'หมดอายุ', DAMAGED: 'เสียหาย', LOST: 'สูญหาย', OTHER: 'อื่น ๆ' };
   const col = (key, label, n) => ({ key, label, num: !!n });
 
   function report(kind, u, q) {
@@ -193,6 +194,21 @@
       const rows = Object.entries(agg).sort((a, b) => b[1].value - a[1].value).map(([c, v]) => ({ category: c, products: v.prods.size, qty: r2(v.qty), value: v.value.toFixed(2), share: (100 * v.value / tot).toFixed(1) + '%' }));
       return { title: REPORTS.valuation, rows, summary: { 'มูลค่ารวม': tot.toFixed(2) },
         columns: [col('category', 'หมวด'), col('products', 'จำนวนสินค้า', 1), col('qty', 'จำนวนชิ้น', 1), col('value', 'มูลค่า', 1), col('share', 'สัดส่วน', 1)] };
+    }
+    if (kind === 'returns') {
+      const dead = (m) => (m.doc_type === 'GR' ? (S().receipts.find((g) => g.id === m.doc_id) || {}).status === 'cancelled' : !C.liveOut(m));
+      let lost = 0;
+      const rows = S().moves.filter((m) => ['RETURN_IN', 'RETURN', 'WRITEOFF'].includes(m.move_type) && m.moved_at.slice(0, 10) >= from && m.moved_at.slice(0, 10) <= to && inWh(m.location_id) && !dead(m))
+        .slice(-2000).reverse().map((m) => { const p = prodOf(m.product_id), l = locOf(m.location_id);
+          const d = m.doc_type === 'GR' ? S().receipts.find((g) => g.id === m.doc_id) : S().issues.find((x) => x.id === m.doc_id);
+          const r = { at: m.moved_at.slice(0, 16).replace('T', ' '), type: TYPES[m.move_type] || m.move_type, doc_no: d ? d.doc_no : '',
+            who: (d && (m.doc_type === 'GR' ? d.supplier_name : d.customer_name)) || '', reason: m.move_type === 'WRITEOFF' && d ? REASONS[d.reason] || '' : '',
+            sku: p.sku, name: p.name, warehouse: whName(l.warehouse_id), qty: m.qty };
+          if (cost) { const v = m.qty * m.unit_cost; r.value = v.toFixed(2); if (m.move_type === 'WRITEOFF') lost -= v; } return r; });
+      const cols = [col('at', 'เวลา'), col('type', 'ประเภท'), col('doc_no', 'เลขที่'), col('who', 'ลูกค้า/ผู้ขาย'), col('reason', 'เหตุผล'), col('sku', 'SKU'), col('name', 'สินค้า'), col('warehouse', 'คลัง'), col('qty', 'จำนวน', 1)];
+      const summary = { 'รายการ': rows.length };
+      if (cost) { cols.push(col('value', 'มูลค่าทุน', 1)); summary['มูลค่าของเสียที่ตัดทิ้ง'] = lost.toFixed(2); }
+      return { title: `${REPORTS.returns} ${from} ถึง ${to}`, columns: cols, rows, summary };
     }
     if (kind === 'movements') {
       const rows = S().moves.filter((m) => m.moved_at.slice(0, 10) >= from && m.moved_at.slice(0, 10) <= to && inWh(m.location_id)).slice(-2000).reverse()
@@ -481,20 +497,18 @@
     ['POST', /^\/receipts\/quick$/, (m, b, u, q, hd) => transact(() => idem(hd, 'receipt.quick', () => {
       need(u, 'receipt.create'); need(u, 'receipt.confirm'); checkWh(u, b.warehouse_id);
       if (!b.lines || !b.lines.length) fail(422, 'INVALID', 'ต้องมีสินค้าอย่างน้อย 1 รายการ');
-      const g = { id: nextId('receipts'), doc_no: docNo('GR'), warehouse_id: b.warehouse_id, supplier_name: b.supplier_name || null, note: b.note || null, po_id: null,
-        status: 'confirmed', created_at: nowIso(), confirmed_at: nowIso(), lines: b.lines.map((l) => { C.checkBin(l.location_id, b.warehouse_id); return { id: nextId('grl'), ...l, qty: +l.qty, unit_cost: C.costFor(l, u) }; }) };
-      g.lines.forEach((l) => C.receive({ ...l, doc_type: 'GR', doc_id: g.id, user: u.username }));
+      const ret = b.kind === 'RETURN';   // goods a customer brought back: always at today's average cost
+      const g = { id: nextId('receipts'), doc_no: docNo(ret ? 'RT' : 'GR'), kind: ret ? 'RETURN' : 'PURCHASE', warehouse_id: b.warehouse_id, supplier_name: b.supplier_name || null, note: b.note || null, po_id: null,
+        status: 'confirmed', created_at: nowIso(), confirmed_at: nowIso(), lines: b.lines.map((l) => { C.checkBin(l.location_id, b.warehouse_id); return { id: nextId('grl'), ...l, qty: +l.qty, unit_cost: ret ? prodOf(l.product_id).cost_price : C.costFor(l, u) }; }) };
+      g.lines.forEach((l) => C.receive({ ...l, doc_type: 'GR', doc_id: g.id, user: u.username, move_type: ret ? 'RETURN_IN' : 'RECEIPT' }));
       S().receipts.push(g); audit(u.username, 'confirm', 'receipt', g.id, { doc_no: g.doc_no });
       return C.receiptOut(g, u);
     }))],
     ['POST', /^\/issues\/quick$/, (m, b, u, q, hd) => transact(() => idem(hd, 'issue.quick', () => {
       need(u, 'issue.create'); checkWh(u, b.warehouse_id);
-      if (!b.lines || !b.lines.length) fail(422, 'INVALID', 'ต้องมีสินค้าอย่างน้อย 1 รายการ');
-      const d = { id: nextId('issues'), doc_no: docNo(b.type === 'ISSUE' ? 'IS' : 'SO'), type: b.type || 'SALE', warehouse_id: b.warehouse_id,
-        customer_name: b.customer_name || null, note: b.note || null, status: 'confirmed', created_at: nowIso(), confirmed_at: nowIso(),
-        lines: b.lines.map((l) => ({ id: nextId('isl'), product_id: l.product_id, qty: +l.qty, unit_price: +l.unit_price || 0 })) };
+      const d = C.newIssue(b, u, 'confirmed');
       C.counterCheck(d.lines, d.warehouse_id);
-      d.lines.forEach((l) => C.issue({ product_id: l.product_id, qty: l.qty, warehouse_id: d.warehouse_id, doc_type: 'IS', doc_id: d.id, user: u.username, move_type: d.type, held: C.waveHolds(l.product_id, d.warehouse_id) }));
+      d.lines.forEach((l) => C.issueLine(d, l, u));
       S().issues.push(d); audit(u.username, 'confirm', 'issue', d.id, { doc_no: d.doc_no });
       return C.issueOut(d);
     }))],
@@ -507,6 +521,7 @@
       b.lines.forEach((l) => {
         const to = locOf(l.to_location_id); if (!to || to.warehouse_id !== b.to_warehouse_id) fail(422, 'BAD_LOCATION', 'ตำแหน่งปลายทางต้องอยู่ในคลังปลายทาง');
         if (to.kind !== 'bin') fail(422, 'BAD_LOCATION', 'โอนเข้าจุดแพ็กของไม่ได้ จุดแพ็กใช้เฉพาะของที่หยิบตามใบสั่งขาย');
+        if (to.is_active === false) fail(422, 'BAD_LOCATION', `ตำแหน่ง ${to.code} ปิดใช้งานแล้ว`);
         if (l.from_location_id) { const fr = locOf(l.from_location_id); if (!fr || fr.warehouse_id !== b.from_warehouse_id) fail(422, 'BAD_LOCATION', 'ตำแหน่งต้นทางต้องอยู่ในคลังต้นทาง');
           if (fr.kind !== 'bin') fail(422, 'BAD_LOCATION', 'ย้ายของออกจากจุดแพ็กไม่ได้ ของนั้นเป็นของใบสั่งขายที่หยิบแล้ว'); }
         if (l.from_location_id && l.from_location_id === l.to_location_id) fail(422, 'SAME_LOCATION', 'ตำแหน่งต้นทางและปลายทางต้องไม่ซ้ำกัน');
@@ -671,7 +686,7 @@
         const open = r2(pl.qty - pl.received_qty), qty = num(r.qty);
         if (!(qty > 0)) fail(422, 'BAD_QTY', 'จำนวนต้องมากกว่า 0');
         if (qty > open) fail(409, 'OVER_RECEIPT', `${prodOf(pl.product_id).name} รับเกินที่สั่ง (ค้างรับ ${open})`);
-        const loc = locOf(r.location_id); if (!loc || loc.warehouse_id !== po.warehouse_id || loc.kind !== 'bin') fail(422, 'BAD_LOCATION', 'ตำแหน่งต้องเป็นชั้นวางในคลังของใบสั่งซื้อ (ไม่ใช่จุดแพ็ก)');
+        const loc = locOf(r.location_id); if (!loc || loc.warehouse_id !== po.warehouse_id || loc.kind !== 'bin' || loc.is_active === false) fail(422, 'BAD_LOCATION', 'ตำแหน่งต้องเป็นชั้นวางในคลังของใบสั่งซื้อ (ไม่ใช่จุดแพ็ก)');
         g.lines.push({ id: nextId('grl'), product_id: pl.product_id, location_id: r.location_id, qty, unit_cost: pl.unit_cost, lot_no: r.lot_no || null, exp_date: r.exp_date || null, po_line_id: pl.id });
         C.receive({ product_id: pl.product_id, location_id: r.location_id, qty, unit_cost: pl.unit_cost, lot_no: r.lot_no, exp_date: r.exp_date, doc_type: 'GR', doc_id: g.id, user: u.username });
         pl.received_qty = r2(pl.received_qty + qty);
@@ -923,6 +938,82 @@
       if (b.commit) { if (bad.length) fail(422, 'IMPORT_HAS_ERRORS', `มีแถวที่ผิด ${bad.length} แถว แก้ไฟล์ก่อนแล้วลองใหม่`); Object.assign(out, applyRows(rows, u), { committed: true }); }
       return out;
     })],
+
+    // ---------- set-up: warehouses, shelves, categories (same rules as backend core.py) ----------
+    ['POST', /^\/categories$/, (m, b, u) => transact(() => {
+      need(u, 'product.edit');
+      const name = String(b.name || '').trim(); if (!name) fail(422, 'VALIDATION', 'ข้อมูลไม่ถูกต้อง');
+      if (S().cats.find((c) => c.name.toLowerCase() === name.toLowerCase())) fail(409, 'DUPLICATE', 'มีหมวดนี้อยู่แล้ว');
+      const c = { id: nextId('cats'), name }; S().cats.push(c); audit(u.username, 'create', 'category', c.id, { name }); return c;
+    })],
+    ['PUT', /^\/categories\/(\d+)$/, (m, b, u) => transact(() => {
+      need(u, 'setup.edit');
+      const c = S().cats.find((x) => x.id === pathId(m)) || fail(404, 'NOT_FOUND', 'ไม่พบหมวด');
+      const name = String(b.name || '').trim(); if (!name) fail(422, 'VALIDATION', 'ข้อมูลไม่ถูกต้อง');
+      if (S().cats.find((x) => x.id !== c.id && x.name.toLowerCase() === name.toLowerCase())) fail(409, 'DUPLICATE', 'มีหมวดนี้อยู่แล้ว');
+      c.name = name; audit(u.username, 'update', 'category', c.id, { name }); return c;
+    })],
+    ['DELETE', /^\/categories\/(\d+)$/, (m, b, u) => transact(() => {
+      need(u, 'setup.edit');
+      const c = S().cats.find((x) => x.id === pathId(m)) || fail(404, 'NOT_FOUND', 'ไม่พบหมวด');
+      const used = S().products.filter((p) => p.category_id === c.id).length;
+      if (used) fail(409, 'IN_USE', `ยังมีสินค้า ${used} รายการในหมวดนี้ ย้ายสินค้าไปหมวดอื่นก่อน`);
+      S().cats.splice(S().cats.indexOf(c), 1); audit(u.username, 'delete', 'category', c.id); return { ok: true };
+    })],
+    ['POST', /^\/warehouses$/, (m, b, u) => transact(() => {
+      need(u, 'setup.edit');
+      const code = String(b.code || '').trim().toUpperCase(), name = String(b.name || '').trim();
+      if (!/^[A-Z0-9_-]{1,20}$/.test(code) || !name) fail(422, 'VALIDATION', 'ข้อมูลไม่ถูกต้อง');
+      if (S().warehouses.find((w) => w.code.toUpperCase() === code)) fail(409, 'DUPLICATE', `รหัสคลัง ${code} มีอยู่แล้ว`);
+      const w = { id: nextId('warehouses'), code, name, address: b.address || null, is_active: true };
+      S().warehouses.push(w);
+      S().locations.push({ id: nextId('locations'), warehouse_id: w.id, code: 'PACK', name: 'จุดแพ็กของ', pick_sequence: 999, zone: null, kind: 'staging', is_active: true });
+      audit(u.username, 'create', 'warehouse', w.id, { code }); return w;
+    })],
+    ['PUT', /^\/warehouses\/(\d+)$/, (m, b, u) => transact(() => {
+      need(u, 'setup.edit');
+      const w = S().warehouses.find((x) => x.id === pathId(m)) || fail(404, 'NOT_FOUND', 'ไม่พบคลัง');
+      if (b.is_active === false) {
+        if (S().balances.some((x) => x.qty !== 0 && locOf(x.location_id).warehouse_id === w.id)) fail(409, 'HAS_STOCK', 'ยังมีสินค้าในคลังนี้ โอนย้ายหรือตัดยอดให้หมดก่อนปิดคลัง');
+        if (S().warehouses.filter((x) => x.is_active !== false).length <= 1) fail(409, 'LAST_ONE', 'ต้องเหลือคลังที่เปิดใช้งานอย่างน้อย 1 คลัง');
+      }
+      if (b.name != null) { if (!String(b.name).trim()) fail(422, 'VALIDATION', 'ข้อมูลไม่ถูกต้อง'); w.name = String(b.name).trim(); }
+      if ('address' in b) w.address = b.address || null;
+      if (b.is_active != null) w.is_active = !!b.is_active;
+      audit(u.username, 'update', 'warehouse', w.id, b); return { is_active: true, ...w };
+    })],
+    ['POST', /^\/warehouses\/(\d+)\/locations$/, (m, b, u) => transact(() => {
+      need(u, 'setup.edit');
+      const wid = pathId(m); S().warehouses.find((w) => w.id === wid) || fail(404, 'NOT_FOUND', 'ไม่พบคลัง');
+      const code = String(b.code || '').trim().toUpperCase();
+      if (!/^[A-Z0-9_.-]{1,30}$/.test(code)) fail(422, 'VALIDATION', 'ข้อมูลไม่ถูกต้อง');
+      if (b.kind === 'staging') fail(422, 'BAD_KIND', 'จุดแพ็กของมีให้คลังละ 1 จุดอยู่แล้ว');
+      if (S().locations.find((l) => l.warehouse_id === wid && l.code.toUpperCase() === code)) fail(409, 'DUPLICATE', `ตำแหน่ง ${code} มีอยู่แล้วในคลังนี้`);
+      const loc = { id: nextId('locations'), warehouse_id: wid, code, name: b.name || null, zone: b.zone || null, pick_sequence: +b.pick_sequence || 0, kind: 'bin', is_active: true };
+      S().locations.push(loc); audit(u.username, 'create', 'location', loc.id, { code }); return loc;
+    })],
+    ['PUT', /^\/locations\/(\d+)$/, (m, b, u) => transact(() => {
+      need(u, 'setup.edit');
+      const loc = S().locations.find((l) => l.id === pathId(m)) || fail(404, 'NOT_FOUND', 'ไม่พบตำแหน่งจัดเก็บ');
+      if (b.is_active === false) {
+        if (loc.kind === 'staging') fail(409, 'BAD_KIND', 'ปิดจุดแพ็กของไม่ได้');
+        if (S().balances.some((x) => x.qty !== 0 && x.location_id === loc.id)) fail(409, 'HAS_STOCK', `ยังมีสินค้าที่ตำแหน่ง ${loc.code} ย้ายของออกก่อนปิดตำแหน่ง`);
+      }
+      ['name', 'zone'].forEach((k) => { if (k in b) loc[k] = b[k] || null; });
+      if (b.pick_sequence != null) loc.pick_sequence = +b.pick_sequence || 0;
+      if (b.is_active != null) loc.is_active = !!b.is_active;
+      audit(u.username, 'update', 'location', loc.id, b); return { is_active: true, ...loc };
+    })],
+
+    // ---------- backup: the demo hands back its own data as JSON (the server gives an Excel file) ----------
+    ['GET', /^\/admin\/export$/, (m, b, u) => {
+      need(u, 'admin.users');
+      const copy = JSON.parse(JSON.stringify(S()));
+      copy.users = copy.users.map(({ password, ...x }) => x);
+      (copy.requests || []).forEach((r) => { delete r.password; });
+      delete copy.settings; delete copy.idem;
+      return { demo: true, exported_at: nowIso(), data: copy };
+    }],
   );
 
   window.DemoExtra.IMPORT_LABELS = IMPORT_LABELS;

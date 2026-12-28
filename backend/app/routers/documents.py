@@ -10,7 +10,7 @@ from .. import schemas, security
 from ..db import get_db
 from ..models import GoodsReceipt, GoodsReceiptLine, Issue, IssueLine, Location, POLine, Product, PurchaseOrder, User
 from ..services import audit, commit_once, idem_lookup, idem_save, next_doc_no
-from ..stock_engine import StockError, issue, lock_products, order_holds, plan_issue, receive, reverse, wave_holds
+from ..stock_engine import ANY, StockError, issue, lock_products, order_holds, plan_issue, receive, reverse, wave_holds
 from ..models import StockBalance
 
 router = APIRouter()
@@ -31,6 +31,8 @@ def check_bin(db: Session, location_id: int, warehouse_id: int):
         err(422, "BAD_LOCATION", "ตำแหน่งจัดเก็บต้องอยู่ในคลังของเอกสาร")
     if loc.kind != "bin":
         err(422, "BAD_LOCATION", f"ตำแหน่ง {loc.code} เป็นจุดแพ็กของ ใช้รับหรือย้ายของเข้าไม่ได้")
+    if not loc.is_active:
+        err(422, "BAD_LOCATION", f"ตำแหน่ง {loc.code} ปิดใช้งานแล้ว")
     return loc
 
 
@@ -54,8 +56,9 @@ def _receipt_lines(db: Session, body: schemas.ReceiptIn, user: User) -> list[Goo
         p = db.get(Product, l.product_id) or err(404, "NOT_FOUND", "ไม่พบสินค้า")
         data = l.model_dump()
         # without cost.view (or with no cost typed) the goods come in at today's average cost,
-        # so staff cannot change the cost they are not allowed to see
-        if data["unit_cost"] is None or "cost.view" not in user.permission_codes:
+        # so staff cannot change the cost they are not allowed to see.
+        # A customer return always comes back at today's average cost, so it never moves the cost.
+        if data["unit_cost"] is None or "cost.view" not in user.permission_codes or body.kind == "RETURN":
             data["unit_cost"] = Decimal(p.cost_price or 0)
         lines.append(GoodsReceiptLine(**data))
     return lines
@@ -78,12 +81,17 @@ def get_receipt(rid: int, db: Session = Depends(get_db), user: User = Depends(se
     return receipt_out(gr, user)
 
 
+def _new_receipt(db: Session, body: schemas.ReceiptIn, user: User) -> GoodsReceipt:
+    return GoodsReceipt(doc_no=next_doc_no(db, "RT" if body.kind == "RETURN" else "GR"), kind=body.kind,
+                        warehouse_id=body.warehouse_id, supplier_name=body.supplier_name, note=body.note,
+                        created_by=user.id, lines=_receipt_lines(db, body, user))
+
+
 @router.post("/receipts", response_model=schemas.ReceiptOut)
 def create_receipt(body: schemas.ReceiptIn, db: Session = Depends(get_db),
                    user: User = Depends(security.need("receipt.create"))):
     security.check_warehouse(user, body.warehouse_id)
-    gr = GoodsReceipt(doc_no=next_doc_no(db, "GR"), warehouse_id=body.warehouse_id, supplier_name=body.supplier_name,
-                      note=body.note, created_by=user.id, lines=_receipt_lines(db, body, user))
+    gr = _new_receipt(db, body, user)
     db.add(gr)
     db.flush()
     audit(db, user.id, "create", "receipt", gr.id, after={"doc_no": gr.doc_no, "lines": len(body.lines)})
@@ -97,7 +105,7 @@ def _confirm_receipt(db: Session, gr: GoodsReceipt, user: User):
         for l in gr.lines:
             receive(db, product_id=l.product_id, location_id=l.location_id, qty=l.qty, unit_cost=l.unit_cost,
                     lot_no=l.lot_no, mfg_date=l.mfg_date, exp_date=l.exp_date, doc_type="GR", doc_id=gr.id,
-                    user_id=user.id)
+                    user_id=user.id, move_type="RETURN_IN" if gr.kind == "RETURN" else "RECEIPT")
     except StockError as e:
         db.rollback()
         stock_error(e)
@@ -117,8 +125,7 @@ def quick_receipt(body: schemas.ReceiptIn, db: Session = Depends(get_db),
         err(403, "FORBIDDEN", "คุณไม่มีสิทธิ์ทำรายการนี้")
     security.check_warehouse(user, body.warehouse_id)
     lock_products(db, [l.product_id for l in body.lines])
-    gr = GoodsReceipt(doc_no=next_doc_no(db, "GR"), warehouse_id=body.warehouse_id, supplier_name=body.supplier_name,
-                      note=body.note, created_by=user.id, lines=_receipt_lines(db, body, user))
+    gr = _new_receipt(db, body, user)
     db.add(gr)
     db.flush()
     _confirm_receipt(db, gr, user)
@@ -212,11 +219,31 @@ def preview_lots(body: schemas.IssueIn, db: Session = Depends(get_db),
     return out
 
 
+ISSUE_PREFIX = {"SALE": "SO", "ISSUE": "IS", "RETURN": "RS", "WRITEOFF": "WO"}
+ISSUE_PERM = {"RETURN": "po.create", "WRITEOFF": "stock.writeoff"}  # on top of issue.create
+
+
+def check_issue_kind(user: User, body: schemas.IssueIn):
+    need = ISSUE_PERM.get(body.type)
+    if need and need not in user.permission_codes:
+        err(403, "FORBIDDEN", "คุณไม่มีสิทธิ์ทำรายการนี้")
+    if body.type == "WRITEOFF" and not body.reason:
+        err(422, "NEED_REASON", "เลือกเหตุผลที่ตัดของ")
+
+
 def _new_issue(db: Session, body: schemas.IssueIn, user: User) -> Issue:
     for l in body.lines:
         if not db.get(Product, l.product_id):
             err(404, "NOT_FOUND", "ไม่พบสินค้า")
-    return Issue(doc_no=next_doc_no(db, "SO" if body.type == "SALE" else "IS"), type=body.type,
+        if l.location_id is not None or l.lot_id is not None:
+            if body.type not in ("RETURN", "WRITEOFF"):
+                err(422, "BAD_LINE", "เลือกล็อตเองได้เฉพาะการคืนผู้ขายและการตัดของเสีย")
+            if l.location_id is not None:
+                loc = db.get(Location, l.location_id)
+                if loc is None or loc.warehouse_id != body.warehouse_id or loc.kind != "bin":
+                    err(422, "BAD_LOCATION", "ตำแหน่งต้องเป็นชั้นวางในคลังของเอกสาร")
+    return Issue(doc_no=next_doc_no(db, ISSUE_PREFIX[body.type]), type=body.type,
+                 reason=body.reason if body.type == "WRITEOFF" else None,
                  warehouse_id=body.warehouse_id, customer_name=body.customer_name, note=body.note,
                  created_by=user.id, lines=[IssueLine(**l.model_dump()) for l in body.lines])
 
@@ -225,6 +252,7 @@ def _new_issue(db: Session, body: schemas.IssueIn, user: User) -> Issue:
 def create_issue(body: schemas.IssueIn, db: Session = Depends(get_db),
                  user: User = Depends(security.need("issue.create"))):
     security.check_warehouse(user, body.warehouse_id)
+    check_issue_kind(user, body)
     doc = _new_issue(db, body, user)
     db.add(doc)
     db.flush()
@@ -268,7 +296,8 @@ def _confirm_issue(db: Session, doc: Issue, user: User):
         for l in doc.lines:
             issue(db, product_id=l.product_id, qty=l.qty, warehouse_id=doc.warehouse_id, doc_type="IS",
                   doc_id=doc.id, user_id=user.id, move_type=doc.type,
-                  held=wave_holds(db, l.product_id, doc.warehouse_id))
+                  held=wave_holds(db, l.product_id, doc.warehouse_id), location_id=l.location_id,
+                  lot_id=l.lot_id if (l.lot_id is not None or l.location_id is not None) else ANY)
     except StockError as e:
         db.rollback()
         stock_error(e)
@@ -284,6 +313,7 @@ def quick_issue(body: schemas.IssueIn, db: Session = Depends(get_db),
     if done:
         return db.get(Issue, done)
     security.check_warehouse(user, body.warehouse_id)
+    check_issue_kind(user, body)
     lock_products(db, [l.product_id for l in body.lines])
     doc = _new_issue(db, body, user)
     db.add(doc)

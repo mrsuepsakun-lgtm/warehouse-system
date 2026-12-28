@@ -1,6 +1,6 @@
 /* Phase 2 screens: transfers and stock counts. */
 (function () {
-  const { Vue, html, Api, store, can, toast, errText, go, num, timeTh, dateTh, ProductPicker, ProductImg, page, queuedMsg, SecHead } = window.WH;
+  const { Vue, html, Api, store, can, toast, errText, go, num, timeTh, dateTh, ProductPicker, ProductImg, page, queuedMsg, SecHead, QtyUnit, baseQty } = window.WH;
   const { reactive, ref, computed, onMounted, watch } = Vue;
   const ST = { draft: ['ร่าง', 'gray'], confirmed: ['ยืนยันแล้ว', 'ok'], cancelled: ['ยกเลิก', ''], open: ['กำลังนับ', 'gray'], posted: ['ปิดรอบแล้ว', 'ok'] };
   const badge = (st) => html`<span class=${'badge ' + (ST[st] || ['', ''])[1]}>${(ST[st] || [st])[0]}</span>`;
@@ -21,7 +21,7 @@
         const label = `โอนย้าย ${lines.value.length} รายการ`;
         try {
           const t = await Api.send('POST', '/transfers?confirm=true', { from_warehouse_id: store.wid, to_warehouse_id: +toWid.value, note: note.value || null,
-            lines: lines.value.map((l) => ({ product_id: l.product.id, qty: l.qty, from_location_id: l.from ? +l.from : null, to_location_id: +l.to })) }, label);
+            lines: lines.value.map((l) => ({ product_id: l.product.id, qty: baseQty(l), from_location_id: l.from ? +l.from : null, to_location_id: +l.to })) }, label);
           if (t.queued) queuedMsg(label); else toast(`โอนย้ายแล้ว ${t.doc_no}`);
           lines.value = []; note.value = ''; load();
         } catch (e) { msg.value = errText(e); }
@@ -39,7 +39,7 @@
           <div class="lines">${lines.value.map((l, i) => html`<div class="line">
             <div class="head"><div class="with-img"><${ProductImg} p=${l.product} cls="sm" /><div><b>${l.product.name}</b><br/><small class="muted">${l.product.sku}</small></div></div><button class="link" onClick=${() => lines.value.splice(i, 1)}>ลบ</button></div>
             <div class="grid2">
-              <label><span>จำนวน (${l.product.unit.name})</span><input id=${'tr-qty-' + i} inputmode="decimal" value=${l.qty} onInput=${(e) => (l.qty = e.target.value)} /></label>
+              <${QtyUnit} l=${l} id=${'tr-qty-' + i} />
               <label><span>จากตำแหน่ง</span><select id=${'tr-from-' + i} value=${l.from} onChange=${(e) => (l.from = e.target.value)}><option value="">อัตโนมัติ (หมดอายุก่อนออกก่อน)</option>${fromLocs.value.map((c) => html`<option value=${c.id}>${c.code}</option>`)}</select></label>
               <label><span>ไปตำแหน่ง</span><select id=${'tr-to-' + i} value=${l.to} onChange=${(e) => (l.to = e.target.value)}><option value="">เลือก</option>${toLocs.value.map((c) => html`<option value=${c.id}>${c.code}</option>`)}</select></label>
             </div></div>`)}</div>

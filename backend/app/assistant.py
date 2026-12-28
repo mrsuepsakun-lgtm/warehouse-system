@@ -234,7 +234,8 @@ def _overview(db: Session, user: User, f: Facts):
     moves = db.execute(select(StockMovement.move_type, func.count(), func.coalesce(func.sum(StockMovement.qty), 0))
                        .where(StockMovement.moved_at >= today).group_by(StockMovement.move_type)).all()
     label = {"RECEIPT": "รับเข้า", "SALE": "ขาย", "ISSUE": "เบิก", "TRANSFER_IN": "โอนเข้า", "TRANSFER_OUT": "โอนออก",
-             "ADJUST": "ปรับยอด", "REVERSAL": "ยกเลิก", "PICK_IN": "หยิบเข้าจุดแพ็ก", "PICK_OUT": "หยิบออกจากชั้น"}
+             "ADJUST": "ปรับยอด", "REVERSAL": "ยกเลิก", "PICK_IN": "หยิบเข้าจุดแพ็ก", "PICK_OUT": "หยิบออกจากชั้น",
+             "RETURN_IN": "ลูกค้าคืน", "RETURN": "คืนผู้ขาย", "WRITEOFF": "ตัดของเสีย"}
     prods = db.scalar(select(func.count()).select_from(Product).where(Product.is_active.is_(True)))
     lines = [f"วันที่ {date.today().isoformat()} · สินค้าที่ใช้งาน {prods} รายการ"]
     if cost:

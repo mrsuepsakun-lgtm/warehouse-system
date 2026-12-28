@@ -1,6 +1,6 @@
 /* Phase 3 screens: suppliers, customers, purchase orders, sales orders, wave picking, packing and shipping. */
 (function () {
-  const { Vue, html, Api, store, can, toast, errText, go, num, money, timeTh, dateTh, ProductPicker, ProductImg, page, SecHead } = window.WH;
+  const { Vue, html, Api, store, can, toast, errText, go, num, money, timeTh, dateTh, ProductPicker, ProductImg, page, SecHead, QtyUnit, baseQty } = window.WH;
   const { reactive, ref, computed, onMounted } = Vue;
   const PO_ST = { draft: ['ร่าง', 'gray'], approved: ['อนุมัติแล้ว', ''], partial: ['รับบางส่วน', ''], received: ['รับครบ', 'ok'], closed: ['ปิดใบแล้ว', 'gray'], cancelled: ['ยกเลิก', 'gray'] };
   const SO_ST = { draft: ['ร่าง', 'gray'], confirmed: ['ยืนยันแล้ว', ''], picking: ['กำลังหยิบ', ''], picked: ['หยิบครบ', ''], packed: ['แพ็กแล้ว', ''],
@@ -60,7 +60,7 @@
         const f = form.value;
         try {
           const po = await Api.post('/purchase-orders', { supplier_id: +f.supplier_id, warehouse_id: store.wid, expected_date: f.expected_date || null, note: f.note || null,
-            lines: f.lines.map((l) => ({ product_id: l.product.id, qty: l.qty, unit_cost: l.unit_cost || 0 })) });
+            lines: f.lines.map((l) => ({ product_id: l.product.id, qty: baseQty(l), unit_cost: l.unit_cost || 0 })) });
           toast(`สร้าง ${po.doc_no} แล้ว`); form.value = null; go('po-' + po.id);
         } catch (e) { msg.value = errText(e); }
       }
@@ -79,8 +79,8 @@
           <${ProductPicker} onPick=${(p) => form.value.lines.push(reactive({ product: p, qty: String(+p.reorder_qty || 1), unit_cost: p.cost_price != null ? String(Math.round(+p.cost_price * 100) / 100) : '' }))} />
           <div class="lines">${form.value.lines.map((l, i) => html`<div class="line"><div class="head"><div class="with-img"><${ProductImg} p=${l.product} cls="sm" /><div><b>${l.product.name}</b><br/><small class="muted">${l.product.sku}</small></div></div>
               <button class="link" onClick=${() => form.value.lines.splice(i, 1)}>ลบ</button></div><div class="grid2">
-              <label><span>จำนวน (${l.product.unit.name})</span><input id=${'po-qty-' + i} inputmode="decimal" value=${l.qty} onInput=${(e) => (l.qty = e.target.value)} /></label>
-              <label><span>ราคาต่อหน่วย (บาท)</span><input id=${'po-cost-' + i} inputmode="decimal" value=${l.unit_cost} onInput=${(e) => (l.unit_cost = e.target.value)} placeholder="ใช้ทุนเฉลี่ย" /></label></div></div>`)}</div>
+              <${QtyUnit} l=${l} id=${'po-qty-' + i} />
+              <label><span>ราคาต่อ${l.product.unit.name} (บาท)</span><input id=${'po-cost-' + i} inputmode="decimal" value=${l.unit_cost} onInput=${(e) => (l.unit_cost = e.target.value)} placeholder="ใช้ทุนเฉลี่ย" /></label></div></div>`)}</div>
           ${msg.value ? html`<div class="err-text">${msg.value}</div>` : null}
           <div class="row"><button class="main" disabled=${!form.value.lines.length || !form.value.supplier_id || form.value.lines.some((l) => !(+l.qty > 0))} onClick=${create}>บันทึกใบสั่งซื้อ (ร่าง)</button>
             <button onClick=${() => (form.value = null)}>ยกเลิก</button></div></div>` : null}
@@ -118,7 +118,10 @@
         const p = po.value, canRecv = ['approved', 'partial'].includes(p.status) && can('receipt.confirm');
         const ok = canRecv && p.lines.some((l) => +recv[l.id]?.qty > 0) && p.lines.every((l) => { const r = recv[l.id]; return !r || !(+r.qty > 0) || (r.location_id && (!l.track_expiry || (r.lot_no && r.exp_date))); });
         return html`${back('pos', 'ใบสั่งซื้อทั้งหมด')}
-          <div class="spread"><div><h1>${p.doc_no}</h1><div class="muted">${p.supplier} · เข้า${p.warehouse}${p.expected_date ? ` · กำหนดส่ง ${dateTh(p.expected_date)}` : ''}</div></div>${badge(PO_ST, p.status)}</div>
+          <div class="spread"><div><h1>${p.doc_no}</h1><div class="muted">${p.supplier} · เข้า${p.warehouse}${p.expected_date ? ` · กำหนดส่ง ${dateTh(p.expected_date)}` : ''}</div></div>
+            <span class="row">${badge(PO_ST, p.status)}<button id="po-print" onClick=${() => window.WH.printDoc({ title: 'ใบสั่งซื้อ', doc_no: p.doc_no, date: p.created_at, status: PO_ST[p.status] && PO_ST[p.status][0],
+              party: ['ผู้ขาย', p.supplier], extra: [['ส่งของที่', p.warehouse], p.expected_date ? ['กำหนดส่ง', dateTh(p.expected_date)] : null], note: p.note, price: p.total != null,
+              lines: p.lines.map((l) => ({ sku: l.sku, name: l.name, qty: l.qty, unit: l.unit, price: l.unit_cost })), total: p.total, sign: ['ผู้สั่งซื้อ', 'ผู้อนุมัติ'] })}>พิมพ์</button></span></div>
           <div class="panel"><table class="stack"><thead><tr><th>สินค้า</th><th class="n">สั่ง</th><th class="n">รับแล้ว</th><th class="n">ค้างรับ</th>${p.total != null ? html`<th class="n">ราคา</th>` : null}</tr></thead>
             <tbody>${p.lines.map((l) => html`<tr><td><b>${l.name}</b><br/><small class="muted">${l.sku}</small></td><td class="n">${num(l.qty)} ${l.unit}</td><td class="n">${num(l.received_qty)}</td><td class="n">${num(l.open_qty)}</td>
               ${p.total != null ? html`<td class="n">${money(l.unit_cost)}</td>` : null}</tr>`)}</tbody></table>
@@ -151,12 +154,12 @@
         const f = form.value;
         try {
           let so = await Api.post('/sales-orders', { customer_id: +f.customer_id, warehouse_id: store.wid, due_date: f.due_date || null, note: f.note || null,
-            lines: f.lines.map((l) => ({ product_id: l.product.id, qty: l.qty, unit_price: l.unit_price || 0 })) });
+            lines: f.lines.map((l) => ({ product_id: l.product.id, qty: baseQty(l), unit_price: l.unit_price || 0 })) });
           if (confirmNow) { try { so = await Api.post(`/sales-orders/${so.id}/confirm`); } catch (e) { toast(`บันทึก ${so.doc_no} เป็นร่างแล้ว แต่ยืนยันไม่ได้: ${errText(e)}`, true); form.value = null; go('order-' + so.id); return; } }
           toast(`${confirmNow ? 'ยืนยัน' : 'บันทึก'} ${so.doc_no} แล้ว`); form.value = null; load();
         } catch (e) { msg.value = errText(e); }
       }
-      const total = computed(() => (form.value ? form.value.lines.reduce((a, l) => a + (+l.qty || 0) * (+l.unit_price || 0), 0) : 0));
+      const total = computed(() => (form.value ? form.value.lines.reduce((a, l) => a + (+baseQty(l) || 0) * (+l.unit_price || 0), 0) : 0));
       return () => html`
         <div class="spread"><h1>ใบสั่งขาย</h1>${can('so.create') && !form.value ? html`<button class="main" onClick=${() => (form.value = reactive({ customer_id: (custs.value[0] || {}).id, due_date: '', note: '', lines: [] }))}>+ สร้างใบสั่งขาย</button>` : null}</div>
         ${form.value ? html`<div class="panel"><h2>ใบสั่งขายใหม่ (จาก${(store.warehouses.find((w) => w.id === store.wid) || {}).name || ''})</h2>
@@ -166,8 +169,8 @@
           <${ProductPicker} onPick=${(p) => form.value.lines.push(reactive({ product: p, qty: '1', unit_price: String(p.sale_price) }))} />
           <div class="lines">${form.value.lines.map((l, i) => html`<div class="line"><div class="head"><div class="with-img"><${ProductImg} p=${l.product} cls="sm" /><div><b>${l.product.name}</b><br/><small class="muted">${l.product.sku} · มี ${num(l.product.on_hand)} ทุกคลัง</small></div></div>
               <button class="link" onClick=${() => form.value.lines.splice(i, 1)}>ลบ</button></div><div class="grid2">
-              <label><span>จำนวน (${l.product.unit.name})</span><input id=${'so-qty-' + i} inputmode="decimal" value=${l.qty} onInput=${(e) => (l.qty = e.target.value)} /></label>
-              <label><span>ราคาต่อหน่วย</span><input id=${'so-price-' + i} inputmode="decimal" value=${l.unit_price} onInput=${(e) => (l.unit_price = e.target.value)} /></label></div></div>`)}</div>
+              <${QtyUnit} l=${l} id=${'so-qty-' + i} />
+              <label><span>ราคาต่อ${l.product.unit.name}</span><input id=${'so-price-' + i} inputmode="decimal" value=${l.unit_price} onInput=${(e) => (l.unit_price = e.target.value)} /></label></div></div>`)}</div>
           ${form.value.lines.length ? html`<div class="spread"><span class="muted">รวม</span><span class="qty">${money(total.value)}</span></div>` : null}
           ${msg.value ? html`<div class="err-text">${msg.value}</div>` : null}
           <div class="row"><button class="main" disabled=${!form.value.lines.length || form.value.lines.some((l) => !(+l.qty > 0))} onClick=${() => create(true)}>บันทึกและยืนยัน</button>
@@ -195,7 +198,10 @@
         if (!o.value) return html`<div class="panel muted">กำลังโหลด…</div>`;
         const x = o.value, at = STEPS.indexOf(x.status);
         return html`${back('orders', 'ใบสั่งขายทั้งหมด')}
-          <div class="spread"><div><h1>${x.doc_no}</h1><div class="muted">${x.customer} · จาก${x.warehouse}${x.due_date ? ` · ส่งภายใน ${dateTh(x.due_date)}` : ''}</div></div>${badge(SO_ST, x.status)}</div>
+          <div class="spread"><div><h1>${x.doc_no}</h1><div class="muted">${x.customer} · จาก${x.warehouse}${x.due_date ? ` · ส่งภายใน ${dateTh(x.due_date)}` : ''}</div></div>
+            <span class="row">${badge(SO_ST, x.status)}<button id="so-print" onClick=${() => window.WH.printDoc({ title: 'ใบส่งของ', doc_no: x.doc_no, date: x.shipped_at || x.created_at, status: SO_ST[x.status] && SO_ST[x.status][0],
+              party: ['ลูกค้า', x.customer], extra: [['ส่งจาก', x.warehouse], x.carrier ? ['ส่งทาง', x.carrier] : null, x.tracking_no ? ['เลขพัสดุ', x.tracking_no] : null, x.boxes ? ['จำนวนกล่อง', String(x.boxes)] : null],
+              note: x.note, price: true, lines: x.lines.map((l) => ({ sku: l.sku, name: l.name, qty: l.qty, unit: l.unit, price: l.unit_price })), total: x.total, sign: ['ผู้ส่งของ', 'ผู้รับของ'] })}>พิมพ์</button></span></div>
           ${x.status !== 'cancelled' && x.status !== 'draft' ? html`<div class="card"><div class="seg">${STEPS.map((s, i) => html`<i class=${i <= at ? 'on' : ''}></i>`)}</div>
             <div class="spread muted" style="font-size:12px"><span>ยืนยัน</span><span>หยิบ</span><span>หยิบครบ</span><span>แพ็ก</span><span>ส่งแล้ว</span></div></div>` : null}
           <div class="panel"><table class="stack"><thead><tr><th>สินค้า</th><th class="n">จำนวน</th><th class="n">ราคา</th><th class="n">รวม</th></tr></thead>

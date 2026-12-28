@@ -9,12 +9,13 @@ import sys
 
 from sqlalchemy import func, select
 
-from .db import Base, SessionLocal, engine
+from . import migrate
+from .db import SessionLocal, engine
 from .models import User
 
 
 def main():
-    Base.metadata.create_all(engine)
+    migrate.run(engine, SessionLocal)  # new tables and columns are added; existing data stays
     with SessionLocal() as db:
         if db.scalar(select(func.count()).select_from(User)):
             print("bootstrap: users exist, nothing to do")

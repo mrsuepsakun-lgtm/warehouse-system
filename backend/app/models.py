@@ -2,7 +2,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import (JSON, BigInteger, Boolean, Column, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric,
+from sqlalchemy import (true, JSON, BigInteger, Boolean, Column, Date, DateTime, ForeignKey, Integer, LargeBinary, Numeric,
                         String, Table, Text, UniqueConstraint, func)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -93,6 +93,19 @@ class Product(Stamp, Base):
     category: Mapped[Category | None] = relationship(lazy="selectin")
     barcodes: Mapped[list["ProductBarcode"]] = relationship(back_populates="product", lazy="selectin",
                                                            cascade="all, delete-orphan")
+    packs: Mapped[list["ProductPack"]] = relationship(lazy="selectin", cascade="all, delete-orphan",
+                                                     order_by="ProductPack.factor")
+
+
+class ProductPack(Base):
+    """A bigger unit the product is bought or sold in, e.g. 1 case = 24 pieces. Stock is always kept in the base unit."""
+    __tablename__ = "product_packs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"))
+    factor: Mapped[Decimal] = mapped_column(QTY)  # how many base units in one pack
+    barcode: Mapped[str | None] = mapped_column(String(64), unique=True)
+    unit: Mapped["Unit"] = relationship(lazy="selectin")
 
 
 class ProductImage(Base):
@@ -119,6 +132,7 @@ class Warehouse(Stamp, Base):
     code: Mapped[str] = mapped_column(String(20), unique=True)
     name: Mapped[str] = mapped_column(String(100))
     address: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
 class Location(Stamp, Base):
@@ -130,6 +144,7 @@ class Location(Stamp, Base):
     pick_sequence: Mapped[int] = mapped_column(Integer, default=0)
     kind: Mapped[str] = mapped_column(String(20), default="bin")  # bin, staging (packing area for picked orders)
     zone: Mapped[str | None] = mapped_column(String(30))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     warehouse: Mapped[Warehouse] = relationship(lazy="selectin")
 
 
@@ -182,6 +197,7 @@ class GoodsReceipt(Stamp, Base):
     warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouses.id"))
     supplier_name: Mapped[str | None] = mapped_column(String(200))
     po_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_orders.id"))
+    kind: Mapped[str] = mapped_column(String(20), default="PURCHASE", server_default="PURCHASE")  # PURCHASE, RETURN (customer return)
     note: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, confirmed, cancelled
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -207,7 +223,8 @@ class GoodsReceiptLine(Base):
 class Issue(Stamp, Base):
     __tablename__ = "issues"
     doc_no: Mapped[str] = mapped_column(String(30), unique=True)
-    type: Mapped[str] = mapped_column(String(20), default="SALE")  # SALE, ISSUE
+    type: Mapped[str] = mapped_column(String(20), default="SALE")  # SALE, ISSUE, RETURN (to supplier), WRITEOFF
+    reason: Mapped[str | None] = mapped_column(String(30))  # write-off: EXPIRED, DAMAGED, LOST, OTHER
     warehouse_id: Mapped[int] = mapped_column(ForeignKey("warehouses.id"))
     customer_name: Mapped[str | None] = mapped_column(String(200))
     note: Mapped[str | None] = mapped_column(Text)
@@ -224,6 +241,8 @@ class IssueLine(Base):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     qty: Mapped[Decimal] = mapped_column(QTY)
     unit_price: Mapped[Decimal] = mapped_column(MONEY, default=0)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("lots.id"))           # only when a person chose the lot
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"))  # (write-off of one expired lot)
     product: Mapped[Product] = relationship(lazy="selectin")
 
 

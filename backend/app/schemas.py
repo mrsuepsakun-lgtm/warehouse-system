@@ -38,6 +38,20 @@ class BarcodeOut(ORM):
     barcode: str
 
 
+class PackIn(BaseModel):
+    unit_id: int
+    factor: Decimal = Field(gt=1, le=Decimal('1000000'), decimal_places=3)
+    barcode: str | None = Field(default=None, max_length=64)
+
+
+class PackOut(ORM):
+    id: int
+    unit_id: int
+    unit: UnitOut
+    factor: Decimal
+    barcode: str | None = None
+
+
 class ProductIn(BaseModel):
     sku: str = Field(min_length=1, max_length=50)
     name: str = Field(min_length=1, max_length=200)
@@ -50,6 +64,7 @@ class ProductIn(BaseModel):
     track_expiry: bool = False
     supplier_id: int | None = None
     barcodes: list[str] = []
+    packs: list[PackIn] = Field(default=[], max_length=10)
 
 
 class ProductUpdate(BaseModel):
@@ -63,6 +78,7 @@ class ProductUpdate(BaseModel):
     is_active: bool | None = None
     supplier_id: int | None = None
     barcodes: list[str] | None = None
+    packs: list[PackIn] | None = Field(default=None, max_length=10)
 
 
 class ProductOut(ORM):
@@ -80,14 +96,22 @@ class ProductOut(ORM):
     is_active: bool
     supplier_id: int | None = None
     barcodes: list[BarcodeOut] = []
+    packs: list[PackOut] = []
+    scanned_pack: PackOut | None = None  # set by /products/by-barcode when the code was a pack's barcode
     on_hand: Decimal = Decimal(0)
     image_ver: int | None = None  # None = no photo; otherwise GET /products/{id}/image?v=image_ver
 
 
 class WarehouseIn(BaseModel):
-    code: str
-    name: str
-    address: str | None = None
+    code: str = Field(min_length=1, max_length=20, pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=100)
+    address: str | None = Field(default=None, max_length=500)
+
+
+class WarehouseUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    address: str | None = Field(default=None, max_length=500)
+    is_active: bool | None = None
 
 
 class WarehouseOut(ORM):
@@ -95,14 +119,26 @@ class WarehouseOut(ORM):
     code: str
     name: str
     address: str | None = None
+    is_active: bool = True
 
 
 class LocationIn(BaseModel):
-    code: str
-    name: str | None = None
-    pick_sequence: int = 0
-    zone: str | None = None
+    code: str = Field(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9_.-]+$")
+    name: str | None = Field(default=None, max_length=100)
+    pick_sequence: int = Field(default=0, ge=0, le=1000000)
+    zone: str | None = Field(default=None, max_length=30)
     kind: str = Field(default="bin", pattern="^(bin|staging)$")
+
+
+class LocationUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    pick_sequence: int | None = Field(default=None, ge=0, le=1000000)
+    zone: str | None = Field(default=None, max_length=30)
+    is_active: bool | None = None
+
+
+class CategoryUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
 
 
 class LocationOut(ORM):
@@ -113,6 +149,7 @@ class LocationOut(ORM):
     pick_sequence: int
     zone: str | None = None
     kind: str = "bin"
+    is_active: bool = True
 
 
 class ReceiptLineIn(BaseModel):
@@ -127,7 +164,8 @@ class ReceiptLineIn(BaseModel):
 
 class ReceiptIn(BaseModel):
     warehouse_id: int
-    supplier_name: str | None = None
+    kind: str = Field(default="PURCHASE", pattern="^(PURCHASE|RETURN)$")  # RETURN = goods a customer brought back
+    supplier_name: str | None = Field(default=None, max_length=200)
     note: str | None = None
     lines: list[ReceiptLineIn] = Field(min_length=1)
 
@@ -153,6 +191,7 @@ class ReceiptOut(ORM):
     id: int
     doc_no: str
     warehouse_id: int
+    kind: str = "PURCHASE"
     supplier_name: str | None
     note: str | None
     status: str
@@ -165,12 +204,15 @@ class IssueLineIn(BaseModel):
     product_id: int
     qty: Decimal = Field(gt=0, le=Decimal('99999999999'), decimal_places=3)
     unit_price: Decimal = Field(ge=0, default=Decimal(0))
+    lot_id: int | None = None       # only for write-offs and returns: take this lot ...
+    location_id: int | None = None  # ... from this location instead of the oldest-first choice
 
 
 class IssueIn(BaseModel):
-    type: str = Field(default="SALE", pattern="^(SALE|ISSUE)$")
+    type: str = Field(default="SALE", pattern="^(SALE|ISSUE|RETURN|WRITEOFF)$")  # RETURN = back to the supplier
+    reason: str | None = Field(default=None, pattern="^(EXPIRED|DAMAGED|LOST|OTHER)$")
     warehouse_id: int
-    customer_name: str | None = None
+    customer_name: str | None = Field(default=None, max_length=200)
     note: str | None = None
     lines: list[IssueLineIn] = Field(min_length=1)
 
@@ -180,6 +222,8 @@ class IssueLineOut(ORM):
     product_id: int
     qty: Decimal
     unit_price: Decimal
+    lot_id: int | None = None
+    location_id: int | None = None
     product: ProductBrief
 
 
@@ -187,6 +231,7 @@ class IssueOut(ORM):
     id: int
     doc_no: str
     type: str
+    reason: str | None = None
     warehouse_id: int
     customer_name: str | None
     note: str | None
@@ -217,6 +262,7 @@ class BalanceOut(BaseModel):
     location_id: int | None = None
     location_code: str
     location_kind: str = "bin"
+    lot_id: int | None = None
     lot_no: str | None
     exp_date: date | None
     qty: Decimal

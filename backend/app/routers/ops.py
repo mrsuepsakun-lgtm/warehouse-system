@@ -50,6 +50,8 @@ def _check_transfer(db: Session, body: schemas.TransferIn):
             err(422, "BAD_LOCATION", "ตำแหน่งปลายทางต้องอยู่ในคลังปลายทาง")
         if to.kind != "bin":
             err(422, "BAD_LOCATION", "โอนเข้าจุดแพ็กของไม่ได้ จุดแพ็กใช้เฉพาะของที่หยิบตามใบสั่งขาย")
+        if not to.is_active:
+            err(422, "BAD_LOCATION", f"ตำแหน่ง {to.code} ปิดใช้งานแล้ว")
         if l.from_location_id:
             fr = _loc(db, l.from_location_id)
             if fr is None or fr.warehouse_id != body.from_warehouse_id:

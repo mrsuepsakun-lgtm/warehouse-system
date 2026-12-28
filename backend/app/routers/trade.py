@@ -206,7 +206,7 @@ def receive_po(pid: int, body: schemas.POReceiveIn, db: Session = Depends(get_db
             if r.qty > open_qty:
                 err(409, "OVER_RECEIPT", f"{pl.product.name} รับเกินที่สั่ง (ค้างรับ {dec(open_qty)})")
             loc = db.get(Location, r.location_id)
-            if loc is None or loc.warehouse_id != po.warehouse_id or loc.kind != "bin":
+            if loc is None or loc.warehouse_id != po.warehouse_id or loc.kind != "bin" or not loc.is_active:
                 err(422, "BAD_LOCATION", "ตำแหน่งต้องเป็นชั้นวางในคลังของใบสั่งซื้อ (ไม่ใช่จุดแพ็ก)")
             gr.lines.append(GoodsReceiptLine(product_id=pl.product_id, location_id=r.location_id, qty=r.qty,
                                              unit_cost=pl.unit_cost, lot_no=r.lot_no, exp_date=r.exp_date,

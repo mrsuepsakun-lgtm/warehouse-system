@@ -41,7 +41,8 @@ def health():
 @app.on_event("startup")
 def startup():
     if os.getenv("AUTO_CREATE_TABLES", "1") == "1":
-        Base.metadata.create_all(engine)
+        from . import migrate
+        migrate.run(engine, SessionLocal)
     if os.getenv("DISABLE_SCHEDULER") != "1":
         from apscheduler.schedulers.background import BackgroundScheduler  # optional dependency
 

@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from .. import schemas, security
 from ..db import get_db
-from ..models import (Alert, AuditLog, Category, Location, Lot, Product, ProductBarcode, StockBalance, StockMovement,
-                      Unit, User, Warehouse)
+from ..models import (Alert, AuditLog, Category, Location, Lot, Product, ProductBarcode, ProductPack, StockBalance,
+                      StockMovement, Unit, User, Warehouse)
 from ..services import audit, not_cancelled_out
 from ..stock_engine import product_total
 
@@ -75,6 +75,8 @@ def categories(db: Session = Depends(get_db), _: User = Depends(security.current
 @router.post("/categories", response_model=schemas.CategoryOut)
 def add_category(body: schemas.CategoryIn, db: Session = Depends(get_db),
                  user: User = Depends(security.need("product.edit"))):
+    if db.scalar(select(Category).where(func.lower(Category.name) == body.name.strip().lower())):
+        err(409, "DUPLICATE", "มีหมวดนี้อยู่แล้ว")
     c = Category(**body.model_dump())
     db.add(c)
     db.flush()
@@ -85,6 +87,7 @@ def add_category(body: schemas.CategoryIn, db: Session = Depends(get_db),
 
 def product_out(p: Product, db: Session, user: User, on_hand: Decimal | None = None) -> schemas.ProductOut:
     out = schemas.ProductOut.model_validate(p)
+    out.packs.sort(key=lambda x: x.factor)
     out.on_hand = product_total(db, p.id) if on_hand is None else Decimal(on_hand)
     if "cost.view" not in user.permission_codes:
         out.cost_price = None
@@ -99,7 +102,8 @@ def list_products(q: str = "", active: bool = True, low: bool = False, page: int
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like),
-                              Product.id.in_(select(ProductBarcode.product_id).where(ProductBarcode.barcode == q))))
+                              Product.id.in_(select(ProductBarcode.product_id).where(ProductBarcode.barcode == q)),
+                              Product.id.in_(select(ProductPack.product_id).where(ProductPack.barcode == q))))
     products = db.scalars(stmt.order_by(Product.sku)).all()
     totals = dict(db.execute(select(StockBalance.product_id, func.coalesce(func.sum(StockBalance.qty), 0))
                              .where(StockBalance.product_id.in_([p.id for p in products]))
@@ -114,9 +118,16 @@ def list_products(q: str = "", active: bool = True, low: bool = False, page: int
 def by_barcode(code: str, db: Session = Depends(get_db), user: User = Depends(security.need("stock.view"))):
     p = db.scalar(select(Product).join(ProductBarcode).where(ProductBarcode.barcode == code))
     p = p or db.scalar(select(Product).where(Product.sku == code))
+    pack = None
+    if not p:   # a case or pack barcode: the line starts in that unit (e.g. 1 case = 24 pieces)
+        pack = db.scalar(select(ProductPack).where(ProductPack.barcode == code))
+        p = pack and db.get(Product, pack.product_id)
     if not p:
         err(404, "NOT_FOUND", f"ไม่พบสินค้าบาร์โค้ด {code}")
-    return product_out(p, db, user)
+    out = product_out(p, db, user)
+    if pack:
+        out.scanned_pack = schemas.PackOut.model_validate(pack)
+    return out
 
 
 @router.get("/products/{pid}", response_model=schemas.ProductOut)
@@ -125,11 +136,30 @@ def get_product(pid: int, db: Session = Depends(get_db), user: User = Depends(se
     return product_out(p, db, user)
 
 
-def _check_barcodes(db: Session, codes: list[str], pid: int | None = None):
-    for c in codes:
+def _check_barcodes(db: Session, codes: list[str], pid: int | None = None, packs: list | None = None):
+    pack_codes = [x.barcode for x in packs or [] if x.barcode]
+    if len(set(codes) | set(pack_codes)) < len(set(codes)) + len(pack_codes):
+        err(409, "DUPLICATE_BARCODE", "บาร์โค้ดซ้ำกันในสินค้านี้")
+    for c in list(codes) + pack_codes:
         other = db.scalar(select(ProductBarcode).where(ProductBarcode.barcode == c))
         if other and other.product_id != pid:
             err(409, "DUPLICATE_BARCODE", f"บาร์โค้ด {c} ใช้กับสินค้าอื่นแล้ว")
+        other = db.scalar(select(ProductPack).where(ProductPack.barcode == c))
+        if other and other.product_id != pid:
+            err(409, "DUPLICATE_BARCODE", f"บาร์โค้ด {c} ใช้กับสินค้าอื่นแล้ว")
+
+
+def _packs(db: Session, packs: list, base_unit_id: int) -> list[ProductPack]:
+    seen = set()
+    out = []
+    for x in packs:
+        if not db.get(Unit, x.unit_id):
+            err(422, "BAD_UNIT", "ไม่รู้จักหน่วย")
+        if x.unit_id == base_unit_id or x.unit_id in seen:
+            err(422, "BAD_UNIT", "หน่วยแพ็กต้องไม่ซ้ำกันและไม่ซ้ำกับหน่วยนับหลัก")
+        seen.add(x.unit_id)
+        out.append(ProductPack(unit_id=x.unit_id, factor=x.factor, barcode=x.barcode or None))
+    return out
 
 
 @router.post("/products", response_model=schemas.ProductOut)
@@ -137,9 +167,10 @@ def create_product(body: schemas.ProductIn, db: Session = Depends(get_db),
                    user: User = Depends(security.need("product.edit"))):
     if db.scalar(select(Product).where(Product.sku == body.sku)):
         err(409, "DUPLICATE_SKU", f"รหัส SKU {body.sku} มีอยู่แล้ว")
-    _check_barcodes(db, body.barcodes)
-    data = body.model_dump(exclude={"barcodes"})
-    p = Product(**data, barcodes=[ProductBarcode(barcode=c) for c in dict.fromkeys(body.barcodes)])
+    _check_barcodes(db, body.barcodes, packs=body.packs)
+    data = body.model_dump(exclude={"barcodes", "packs"})
+    p = Product(**data, barcodes=[ProductBarcode(barcode=c) for c in dict.fromkeys(body.barcodes)],
+                packs=_packs(db, body.packs, body.base_unit_id))
     db.add(p)
     db.flush()
     audit(db, user.id, "create", "product", p.id, after=body.model_dump())
@@ -152,10 +183,16 @@ def update_product(pid: int, body: schemas.ProductUpdate, db: Session = Depends(
                    user: User = Depends(security.need("product.edit"))):
     p = db.get(Product, pid) or err(404, "NOT_FOUND", "ไม่พบสินค้า")
     changes = body.model_dump(exclude_unset=True)
-    before = {k: getattr(p, k) for k in changes if k != "barcodes"}
+    before = {k: getattr(p, k) for k in changes if k not in ("barcodes", "packs")}
+    codes = changes["barcodes"] if "barcodes" in changes else [b.barcode for b in p.barcodes]
+    _check_barcodes(db, codes, pid, packs=body.packs if "packs" in changes else None)
     if "barcodes" in changes:
-        _check_barcodes(db, changes["barcodes"], pid)
         p.barcodes = [ProductBarcode(barcode=c) for c in dict.fromkeys(changes.pop("barcodes"))]
+    if "packs" in changes:
+        changes.pop("packs")
+        p.packs = []
+        db.flush()   # free the old pack barcodes before the new rows go in
+        p.packs = _packs(db, body.packs, p.base_unit_id)
     for k, v in changes.items():
         setattr(p, k, v)
     audit(db, user.id, "update", "product", pid, before=before, after=changes)
@@ -163,39 +200,127 @@ def update_product(pid: int, body: schemas.ProductUpdate, db: Session = Depends(
     return product_out(p, db, user)
 
 
+@router.put("/categories/{cid}", response_model=schemas.CategoryOut)
+def rename_category(cid: int, body: schemas.CategoryUpdate, db: Session = Depends(get_db),
+                    user: User = Depends(security.need("setup.edit"))):
+    c = db.get(Category, cid) or err(404, "NOT_FOUND", "ไม่พบหมวด")
+    other = db.scalar(select(Category).where(func.lower(Category.name) == body.name.strip().lower(), Category.id != cid))
+    if other:
+        err(409, "DUPLICATE", "มีหมวดนี้อยู่แล้ว")
+    audit(db, user.id, "update", "category", cid, before={"name": c.name}, after={"name": body.name})
+    c.name = body.name.strip()
+    db.commit()
+    return c
+
+
+@router.delete("/categories/{cid}")
+def delete_category(cid: int, db: Session = Depends(get_db), user: User = Depends(security.need("setup.edit"))):
+    c = db.get(Category, cid) or err(404, "NOT_FOUND", "ไม่พบหมวด")
+    used = db.scalar(select(func.count()).select_from(Product).where(Product.category_id == cid))
+    if used:
+        err(409, "IN_USE", f"ยังมีสินค้า {used} รายการในหมวดนี้ ย้ายสินค้าไปหมวดอื่นก่อน")
+    audit(db, user.id, "delete", "category", cid, before={"name": c.name})
+    db.delete(c)
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/warehouses", response_model=list[schemas.WarehouseOut])
-def warehouses(db: Session = Depends(get_db), user: User = Depends(security.current_user)):
-    rows = db.scalars(select(Warehouse).order_by(Warehouse.code)).all()
+def warehouses(all: bool = False, db: Session = Depends(get_db), user: User = Depends(security.current_user)):
+    """Warehouses this person may use. all=1 also lists closed ones (for the set-up page)."""
+    stmt = select(Warehouse).order_by(Warehouse.code)
+    if not (all and "setup.edit" in user.permission_codes):
+        stmt = stmt.where(Warehouse.is_active.is_(True))
+    rows = db.scalars(stmt).all()
     if user.warehouses and "admin.users" not in user.permission_codes:
         allowed = {w.id for w in user.warehouses}
         rows = [w for w in rows if w.id in allowed]
     return rows
 
 
+def _stock_in(db: Session, *, warehouse_id: int | None = None, location_id: int | None = None) -> Decimal:
+    q = select(func.coalesce(func.sum(StockBalance.qty), 0)).join(Location, StockBalance.location_id == Location.id)
+    if warehouse_id:
+        q = q.where(Location.warehouse_id == warehouse_id)
+    if location_id:
+        q = q.where(StockBalance.location_id == location_id)
+    return Decimal(db.scalar(q) or 0)
+
+
 @router.post("/warehouses", response_model=schemas.WarehouseOut)
 def add_warehouse(body: schemas.WarehouseIn, db: Session = Depends(get_db),
-                  user: User = Depends(security.need("admin.users"))):
-    w = Warehouse(**body.model_dump())
+                  user: User = Depends(security.need("setup.edit"))):
+    code = body.code.upper()
+    if db.scalar(select(Warehouse).where(func.upper(Warehouse.code) == code)):
+        err(409, "DUPLICATE", f"รหัสคลัง {code} มีอยู่แล้ว")
+    w = Warehouse(code=code, name=body.name.strip(), address=body.address)
     db.add(w)
     db.flush()
+    # every warehouse needs its packing area for picked sales orders
+    db.add(Location(warehouse_id=w.id, code="PACK", name="จุดแพ็กของ", kind="staging", pick_sequence=999))
     audit(db, user.id, "create", "warehouse", w.id, after=body.model_dump())
     db.commit()
     return w
 
 
+@router.put("/warehouses/{wid}", response_model=schemas.WarehouseOut)
+def update_warehouse(wid: int, body: schemas.WarehouseUpdate, db: Session = Depends(get_db),
+                     user: User = Depends(security.need("setup.edit"))):
+    w = db.get(Warehouse, wid) or err(404, "NOT_FOUND", "ไม่พบคลัง")
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("is_active") is False:
+        if _stock_in(db, warehouse_id=wid) != 0:
+            err(409, "HAS_STOCK", "ยังมีสินค้าในคลังนี้ โอนย้ายหรือตัดยอดให้หมดก่อนปิดคลัง")
+        if db.scalar(select(func.count()).select_from(Warehouse).where(Warehouse.is_active.is_(True))) <= 1:
+            err(409, "LAST_ONE", "ต้องเหลือคลังที่เปิดใช้งานอย่างน้อย 1 คลัง")
+    before = {k: getattr(w, k) for k in changes}
+    for k, v in changes.items():
+        setattr(w, k, v.strip() if isinstance(v, str) else v)
+    audit(db, user.id, "update", "warehouse", wid, before=before, after=changes)
+    db.commit()
+    return w
+
+
 @router.get("/warehouses/{wid}/locations", response_model=list[schemas.LocationOut])
-def locations(wid: int, db: Session = Depends(get_db), _: User = Depends(security.current_user)):
-    return db.scalars(select(Location).where(Location.warehouse_id == wid)
-                      .order_by(Location.pick_sequence, Location.code)).all()
+def locations(wid: int, all: bool = False, db: Session = Depends(get_db), user: User = Depends(security.current_user)):
+    stmt = select(Location).where(Location.warehouse_id == wid)
+    if not (all and "setup.edit" in user.permission_codes):
+        stmt = stmt.where(Location.is_active.is_(True))
+    return db.scalars(stmt.order_by(Location.pick_sequence, Location.code)).all()
 
 
 @router.post("/warehouses/{wid}/locations", response_model=schemas.LocationOut)
 def add_location(wid: int, body: schemas.LocationIn, db: Session = Depends(get_db),
-                 user: User = Depends(security.need("admin.users"))):
-    loc = Location(warehouse_id=wid, **body.model_dump())
+                 user: User = Depends(security.need("setup.edit"))):
+    if not db.get(Warehouse, wid):
+        err(404, "NOT_FOUND", "ไม่พบคลัง")
+    code = body.code.upper()
+    if db.scalar(select(Location).where(Location.warehouse_id == wid, func.upper(Location.code) == code)):
+        err(409, "DUPLICATE", f"ตำแหน่ง {code} มีอยู่แล้วในคลังนี้")
+    if body.kind == "staging":
+        err(422, "BAD_KIND", "จุดแพ็กของมีให้คลังละ 1 จุดอยู่แล้ว")
+    loc = Location(warehouse_id=wid, **{**body.model_dump(), "code": code})
     db.add(loc)
     db.flush()
     audit(db, user.id, "create", "location", loc.id, after=body.model_dump())
+    db.commit()
+    return loc
+
+
+@router.put("/locations/{lid}", response_model=schemas.LocationOut)
+def update_location(lid: int, body: schemas.LocationUpdate, db: Session = Depends(get_db),
+                    user: User = Depends(security.need("setup.edit"))):
+    loc = db.get(Location, lid) or err(404, "NOT_FOUND", "ไม่พบตำแหน่งจัดเก็บ")
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("is_active") is False:
+        if loc.kind == "staging":
+            err(409, "BAD_KIND", "ปิดจุดแพ็กของไม่ได้")
+        if _stock_in(db, location_id=lid) != 0:
+            err(409, "HAS_STOCK", f"ยังมีสินค้าที่ตำแหน่ง {loc.code} ย้ายของออกก่อนปิดตำแหน่ง")
+    before = {k: getattr(loc, k) for k in changes}
+    for k, v in changes.items():
+        setattr(loc, k, v)
+    audit(db, user.id, "update", "location", lid, before=before, after=changes)
     db.commit()
     return loc
 
@@ -214,7 +339,7 @@ def stock(product_id: int | None = None, warehouse_id: int | None = None, db: Se
     if warehouse_id:
         stmt = stmt.where(Location.warehouse_id == warehouse_id)
     return [schemas.BalanceOut(product_id=p.id, sku=p.sku, name=p.name, warehouse_id=w.id, warehouse_code=w.code,
-                               location_id=loc.id, location_code=loc.code, location_kind=loc.kind, lot_no=lot.lot_no if lot else None,
+                               location_id=loc.id, location_code=loc.code, location_kind=loc.kind, lot_id=b.lot_id, lot_no=lot.lot_no if lot else None,
                                exp_date=lot.exp_date if lot else None, qty=b.qty)
             for b, p, loc, w, lot in db.execute(stmt.order_by(Product.sku, Location.code))]
 
@@ -275,7 +400,8 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(security.need(
     }
 
 
-MOVE_LABEL = {"OPENING": "ยอดยกมา", "RECEIPT": "รับเข้า", "SALE": "ขาย", "ISSUE": "เบิก", "REVERSAL": "ยกเลิก"}
+MOVE_LABEL = {"OPENING": "ยอดยกมา", "RECEIPT": "รับเข้า", "SALE": "ขาย", "ISSUE": "เบิก", "REVERSAL": "ยกเลิก",
+              "RETURN_IN": "ลูกค้าคืน", "RETURN": "คืนผู้ขาย", "WRITEOFF": "ตัดของเสีย"}
 
 
 def _charts(db: Session, products, totals, show_value: bool):

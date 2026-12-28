@@ -1,7 +1,7 @@
 // Keeps the app shell available when Wi-Fi drops. API calls always go to the network.
 // Network first, so a new version shows on the next open; the cache is only the offline fallback.
-const C = 'wh-shell-v11';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'api.js', 'scanner.js', 'config.js', 'i18n.js', 'demo-engine.js', 'demo-engine-more.js', 'pages-ops.js', 'pages-trade.js', 'pages-admin.js', 'pages-chat.js', 'main.js',
+const C = 'wh-shell-v12';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'api.js', 'scanner.js', 'config.js', 'i18n.js', 'demo-engine.js', 'demo-engine-more.js', 'pages-ops.js', 'pages-trade.js', 'pages-admin.js', 'pages-chat.js', 'barcode128.js', 'pages-more.js', 'main.js',
   'vendor/vue.runtime.global.prod.js', 'vendor/htm.umd.js', 'vendor/zxing.min.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => {
   self.skipWaiting();

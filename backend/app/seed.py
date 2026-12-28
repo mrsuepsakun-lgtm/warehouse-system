@@ -26,13 +26,14 @@ PERMS = {
     "po.create": "สร้างใบสั่งซื้อ", "po.approve": "อนุมัติใบสั่งซื้อ", "partner.edit": "แก้ข้อมูลผู้ขายและลูกค้า",
     "so.create": "สร้างใบสั่งขาย", "pick.run": "หยิบ แพ็ก และส่งของ", "report.view": "ดูรายงานและตัวชี้วัด",
     "import.run": "นำเข้าสินค้าจากไฟล์", "admin.users": "จัดการผู้ใช้ สิทธิ์ และตั้งค่า", "audit.view": "ดู audit log",
+    "setup.edit": "ตั้งค่าคลัง ชั้นวาง และหมวดสินค้า", "stock.writeoff": "ตัดของเสียหรือหมดอายุ",
 }
 ROLES = {
     "owner": ("เจ้าของ/แอดมิน", list(PERMS)),
     "manager": ("ผู้จัดการ", ["stock.view", "product.edit", "cost.view", "receipt.create", "receipt.confirm",
                              "issue.create", "doc.cancel", "transfer.create", "count.enter", "count.manage",
                              "po.create", "po.approve", "partner.edit", "so.create", "pick.run", "report.view",
-                             "import.run"]),
+                             "import.run", "setup.edit", "stock.writeoff"]),
     "staff": ("พนักงานคลัง", ["stock.view", "receipt.create", "receipt.confirm", "issue.create", "transfer.create",
                               "count.enter", "pick.run"]),
     "sales": ("พนักงานขาย", ["stock.view", "issue.create", "so.create"]),

@@ -17,7 +17,7 @@
   const timeTh = (s) => (s ? `${dateTh(s)} ${s.slice(11, 16)}` : '-');
   const daysLeft = (s) => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); const t = new Date(); return Math.round((new Date(y, m - 1, d) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5); };
   const MOVE = { RECEIPT: 'รับเข้า', OPENING: 'ยอดยกมา', SALE: 'ขาย', ISSUE: 'เบิก', REVERSAL: 'ยกเลิก', TRANSFER_OUT: 'โอนออก', TRANSFER_IN: 'โอนเข้า',
-    ADJUST: 'ปรับยอดจากการนับ', PICK_OUT: 'หยิบออก', PICK_IN: 'เข้าจุดแพ็ก' };
+    ADJUST: 'ปรับยอดจากการนับ', PICK_OUT: 'หยิบออก', PICK_IN: 'เข้าจุดแพ็ก', RETURN_IN: 'ลูกค้าคืน', RETURN: 'คืนผู้ขาย', WRITEOFF: 'ตัดของเสีย' };
 
   const store = reactive({ q: '', qn: 0, unread: 0, sheet: false, me: null, warehouses: [], wid: null, route: 'home', toast: null, units: [], cats: [], booting: true });
   const can = (p) => !!store.me && store.me.permissions.includes(p);
@@ -89,6 +89,10 @@
     gear: P('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-2-4-2 1-2-1-1-2h-4l-1 2-2 1-2-1-2 4 2 1v0l-2 1 2 4 2-1 2 1 1 2h4l1-2 2-1 2 1 2-4z'),
     book: P('M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 19V5M8 7h8'),
     cloud: P('M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9zM4 4l16 16'),
+    ret: P('M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3'),
+    tag: P('M3 12V4h8l10 10-8 8zM7.5 8.5h.01'),
+    wh: P('M3 21V8l9-5 9 5v13M7 21v-8h10v8M7 17h10'),
+    save: P('M12 4v11M7 10l5 5 5-5M5 20h14'),
     more: '<circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/>',
   };
   const Icon = (name) => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', innerHTML: ICONS[name] });
@@ -201,7 +205,9 @@
         try { choose(await Api.get('/products/by-barcode/' + encodeURIComponent(v))); }
         catch (err) {
           const hit = err.status === 0 && cachedProducts().find((p) => p.sku === v || p.barcodes.some((b) => b.barcode === v));
-          if (hit) choose(hit); else if (list.value.length === 1) choose(list.value[0]); else errMsg.value = errText(err);
+          const packHit = !hit && err.status === 0 && cachedProducts().find((p) => (p.packs || []).some((k) => k.barcode === v));   // a case barcode, offline
+          if (packHit) choose({ ...packHit, scanned_pack: packHit.packs.find((k) => k.barcode === v) });
+          else if (hit) choose(hit); else if (list.value.length === 1) choose(list.value[0]); else errMsg.value = errText(err);
         }
       }
       let scanner = null;
@@ -448,10 +454,15 @@
     },
   };
 
+  /** Add a product, or edit one (props.edit). Packs: bigger units it is bought or sold in, e.g. 1 ลัง = 24 ชิ้น. */
   const ProductForm = {
-    props: ['onDone'],
+    props: ['onDone', 'edit'],
     setup(props) {
-      const f = reactive({ sku: '', name: '', category_id: '', base_unit_id: store.units[0] && store.units[0].id, sale_price: '', reorder_point: '', reorder_qty: '', track_expiry: false, barcode: '' });
+      const e0 = props.edit;
+      const f = reactive(e0 ? { sku: e0.sku, name: e0.name, category_id: e0.category ? e0.category.id : '', base_unit_id: e0.unit.id, sale_price: String(+e0.sale_price),
+        reorder_point: String(+e0.reorder_point), reorder_qty: String(+e0.reorder_qty), track_expiry: e0.track_expiry, barcode: e0.barcodes.map((b) => b.barcode).join(', '), is_active: e0.is_active }
+        : { sku: '', name: '', category_id: '', base_unit_id: store.units[0] && store.units[0].id, sale_price: '', reorder_point: '', reorder_qty: '', track_expiry: false, barcode: '', is_active: true });
+      const packs = ref((e0 ? e0.packs : []).map((k) => reactive({ unit_id: k.unit_id, factor: String(+k.factor), barcode: k.barcode || '' })));
       const msg = ref(''), busy = ref(false), photo = ref(null), preview = ref(null);
       async function choosePhoto(e) {
         const file = e.target.files && e.target.files[0]; e.target.value = '';
@@ -459,53 +470,80 @@
         try { photo.value = await shrinkPhoto(file); if (preview.value) URL.revokeObjectURL(preview.value); preview.value = URL.createObjectURL(photo.value); }
         catch (err) { msg.value = err.message; }
       }
+      const codes = () => [...new Set(f.barcode.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))];
+      const packBody = () => packs.value.filter((k) => k.unit_id && +k.factor > 0).map((k) => ({ unit_id: +k.unit_id, factor: k.factor, barcode: k.barcode.trim() || null }));
       async function save(e) {
         e.preventDefault(); busy.value = true; msg.value = '';
+        if (packs.value.some((k) => k.unit_id && !(+k.factor > 1))) { msg.value = 'หน่วยแพ็กต้องมีจำนวนมากกว่า 1'; busy.value = false; return; }
         try {
-          const made = await Api.post('/products', { sku: f.sku.trim(), name: f.name.trim(), category_id: f.category_id ? +f.category_id : null, base_unit_id: +f.base_unit_id,
-            sale_price: f.sale_price || 0, reorder_point: f.reorder_point || 0, reorder_qty: f.reorder_qty || 0, track_lot: f.track_expiry, track_expiry: f.track_expiry,
-            barcodes: f.barcode.trim() ? [f.barcode.trim()] : [] });
+          const common = { name: f.name.trim(), category_id: f.category_id ? +f.category_id : null, sale_price: f.sale_price || 0, reorder_point: f.reorder_point || 0,
+            reorder_qty: f.reorder_qty || 0, track_lot: f.track_expiry, track_expiry: f.track_expiry, barcodes: codes(), packs: packBody() };
+          const made = e0 ? await Api.put('/products/' + e0.id, { ...common, is_active: f.is_active })
+            : await Api.post('/products', { ...common, sku: f.sku.trim(), base_unit_id: +f.base_unit_id });
           if (photo.value) {
-            try { await Api.uploadImage(made.id, photo.value); } catch (err) { toast('เพิ่มสินค้าแล้ว แต่บันทึกรูปไม่สำเร็จ: ' + errText(err), true); props.onDone(); busy.value = false; return; }
+            try { await Api.uploadImage(made.id, photo.value); } catch (err) { toast('เพิ่มสินค้าแล้ว แต่บันทึกรูปไม่สำเร็จ: ' + errText(err), true); props.onDone(made); busy.value = false; return; }
           }
-          toast('เพิ่มสินค้าแล้ว'); props.onDone();
+          toast(e0 ? 'บันทึกสินค้าแล้ว' : 'เพิ่มสินค้าแล้ว'); props.onDone(made);
         } catch (err) { msg.value = errText(err); }
         busy.value = false;
       }
       const field = (k, label, attrs = {}) => html`<label><span>${label}</span><input id=${'pf-' + k} value=${f[k]} onInput=${(e) => (f[k] = e.target.value)} ...${attrs} /></label>`;
-      return () => html`<form class="panel" onSubmit=${save}><h2>เพิ่มสินค้าใหม่</h2>
+      const baseName = () => (store.units.find((u) => String(u.id) === String(f.base_unit_id)) || {}).name || '';
+      return () => html`<form class="panel" onSubmit=${save}><h2>${e0 ? 'แก้ไขสินค้า' : 'เพิ่มสินค้าใหม่'}</h2>
         <div class="grid2">
-          ${field('sku', 'รหัส SKU', { required: true })}${field('name', 'ชื่อสินค้า', { required: true })}
+          ${field('sku', 'รหัส SKU', { required: true, disabled: !!e0 })}${field('name', 'ชื่อสินค้า', { required: true })}
           <label><span>หมวด</span><select id="pf-cat" value=${f.category_id} onChange=${(e) => (f.category_id = e.target.value)}><option value="">ไม่ระบุ</option>${store.cats.map((c) => html`<option value=${c.id}>${c.name}</option>`)}</select></label>
-          <label><span>หน่วยนับ</span><select id="pf-unit" value=${f.base_unit_id} onChange=${(e) => (f.base_unit_id = e.target.value)}>${store.units.map((u) => html`<option value=${u.id}>${u.name}</option>`)}</select></label>
+          <label><span>หน่วยนับหลัก</span><select id="pf-unit" disabled=${!!e0} value=${f.base_unit_id} onChange=${(e) => (f.base_unit_id = e.target.value)}>${store.units.map((u) => html`<option value=${u.id}>${u.name}</option>`)}</select></label>
           ${field('sale_price', 'ราคาขาย (บาท)', { inputmode: 'decimal' })}${field('reorder_point', 'จุดสั่งซื้อ', { inputmode: 'decimal' })}
-          ${field('reorder_qty', 'จำนวนสั่งต่อครั้ง', { inputmode: 'decimal' })}${field('barcode', 'บาร์โค้ด', { inputmode: 'numeric' })}
+          ${field('reorder_qty', 'จำนวนสั่งต่อครั้ง', { inputmode: 'decimal' })}${field('barcode', 'บาร์โค้ด (หลายอันคั่นด้วยจุลภาค)', { inputmode: 'numeric' })}
         </div>
-        <div class="photo-pick">${preview.value ? html`<img class="pimg big" src=${preview.value} alt="รูปสินค้าที่เลือก" />` : html`<span class="pimg big ph">ยังไม่มีรูป</span>`}
+        <div class="packs"><b>หน่วยแพ็ก</b> <small class="muted">เช่น 1 ลัง = 24 ${baseName() || 'ชิ้น'} รับหรือขายเป็นลังได้ ระบบนับสต็อกเป็น${baseName() || 'หน่วยหลัก'}</small>
+          ${packs.value.map((k, i) => html`<div class="pack-row">
+            <select id=${'pf-pack-unit-' + i} aria-label="หน่วยแพ็ก" value=${k.unit_id} onChange=${(e) => (k.unit_id = e.target.value)}><option value="">เลือกหน่วย</option>${store.units.filter((u) => String(u.id) !== String(f.base_unit_id)).map((u) => html`<option value=${u.id}>${u.name}</option>`)}</select>
+            <span>=</span><input id=${'pf-pack-factor-' + i} aria-label="จำนวนต่อแพ็ก" inputmode="decimal" value=${k.factor} onInput=${(e) => (k.factor = e.target.value)} /><span>${baseName()}</span>
+            <input id=${'pf-pack-barcode-' + i} aria-label="บาร์โค้ดของแพ็ก" placeholder="บาร์โค้ดแพ็ก (ไม่บังคับ)" inputmode="numeric" value=${k.barcode} onInput=${(e) => (k.barcode = e.target.value)} />
+            <button type="button" class="link" onClick=${() => packs.value.splice(i, 1)}>ลบ</button></div>`)}
+          ${packs.value.length < 5 ? html`<button type="button" id="pf-add-pack" class="link" onClick=${() => packs.value.push(reactive({ unit_id: '', factor: '', barcode: '' }))}>+ เพิ่มหน่วยแพ็ก</button>` : null}</div>
+        ${e0 ? null : html`<div class="photo-pick">${preview.value ? html`<img class="pimg big" src=${preview.value} alt="รูปสินค้าที่เลือก" />` : html`<span class="pimg big ph">ยังไม่มีรูป</span>`}
           <div class="photo-actions"><label class="btn-like">${Icon('camera')} ถ่ายรูปสินค้า<input id="pf-photo-camera" class="hidden-file" type="file" accept="image/*" capture="environment" onChange=${choosePhoto} /></label>
           <label class="btn-like">เลือกรูปจากเครื่อง<input id="pf-photo" class="hidden-file" type="file" accept="image/jpeg,image/png,image/webp" onChange=${choosePhoto} /></label>
-          ${preview.value ? html`<button type="button" onClick=${() => { URL.revokeObjectURL(preview.value); preview.value = null; photo.value = null; }}>ไม่ใส่รูป</button>` : null}</div></div>
+          ${preview.value ? html`<button type="button" onClick=${() => { URL.revokeObjectURL(preview.value); preview.value = null; photo.value = null; }}>ไม่ใส่รูป</button>` : null}</div></div>`}
         <label class="row" style="color:var(--ink)"><input id="pf-exp" type="checkbox" style="width:22px;min-height:22px" checked=${f.track_expiry} onChange=${(e) => (f.track_expiry = e.target.checked)} /> มีล็อตและวันหมดอายุ (ตัดสต็อกแบบ FEFO)</label>
+        ${e0 ? html`<label class="row" style="color:var(--ink)"><input id="pf-active" type="checkbox" style="width:22px;min-height:22px" checked=${f.is_active} onChange=${(e) => (f.is_active = e.target.checked)} /> ใช้งานสินค้านี้ (เอาออกเพื่อซ่อนจากรายการ)</label>` : null}
         ${msg.value ? html`<div class="err-text">${msg.value}</div>` : null}
-        <button class="main" disabled=${busy.value}>บันทึกสินค้า</button></form>`;
+        <div class="row"><button class="main" disabled=${busy.value}>บันทึกสินค้า</button>${e0 ? html`<button type="button" onClick=${() => props.onDone(null)}>ยกเลิก</button>` : null}</div></form>`;
     },
   };
 
   const ProductDetail = {
     props: ['id'],
     setup(props) {
-      const p = ref(null), bal = ref([]), card = ref([]), err = ref('');
+      const p = ref(null), bal = ref([]), card = ref([]), err = ref(''), editing = ref(false), wo = ref(null), woBusy = ref(false);
       async function load() {
         try { [p.value, bal.value, card.value] = await Promise.all([Api.get('/products/' + props.id), Api.get('/stock?product_id=' + props.id), Api.get('/stock/card/' + props.id)]); }
         catch (e) { err.value = errText(e); }
       }
       onMounted(load);
+      const REASON = [['EXPIRED', 'หมดอายุ'], ['DAMAGED', 'เสียหาย'], ['LOST', 'สูญหาย'], ['OTHER', 'อื่น ๆ']];
+      function startWo(b) { const dl = daysLeft(b.exp_date); wo.value = reactive({ b, qty: String(+b.qty), reason: dl != null && dl < 0 ? 'EXPIRED' : 'DAMAGED', note: '', msg: '' }); }
+      async function writeOff() {
+        const w = wo.value; woBusy.value = true; w.msg = '';
+        try {
+          const d = await Api.post('/issues/quick', { type: 'WRITEOFF', reason: w.reason, note: w.note || null, warehouse_id: w.b.warehouse_id,
+            lines: [{ product_id: +props.id, qty: w.qty, location_id: w.b.location_id, lot_id: w.b.lot_id }] }, { 'Idempotency-Key': 'wo-' + Date.now() + Math.random() });
+          toast(`ตัดของแล้ว ${d.doc_no}`); wo.value = null; load();
+        } catch (e) { w.msg = errText(e); }
+        woBusy.value = false;
+      }
       return () => {
         if (err.value) return html`<div class="panel err-text">${err.value}</div>`;
         if (!p.value) return html`<div class="panel muted">กำลังโหลด…</div>`;
         const x = p.value;
+        if (editing.value) return html`<${ProductForm} edit=${x} onDone=${(made) => { editing.value = false; if (made) p.value = { ...x, ...made, on_hand: x.on_hand }; }} />`;
         return html`
-          <div><button class="link" onClick=${() => history.back()}>← กลับ</button></div>
+          <div class="spread"><button class="link" onClick=${() => history.back()}>← กลับ</button>
+            <span class="row">${can('product.edit') ? html`<button id="pd-edit" onClick=${() => (editing.value = true)}>แก้ไขสินค้า</button>` : null}
+              <button id="pd-label" onClick=${() => window.WH.printLabels([x])}>พิมพ์ฉลาก</button></span></div>
           <${PhotoEdit} p=${x} onChanged=${(v) => { p.value = { ...x, image_ver: v }; }} />
           <div class="spread"><div><h1>${x.name}</h1><div class="muted">${x.sku} · ${x.barcodes.map((b) => b.barcode).join(', ') || 'ไม่มีบาร์โค้ด'}</div></div>
             <div style="text-align:end"><div class="qty" style="font-size:34px">${num(x.on_hand)}</div><small class="muted">${x.unit.name} คงเหลือทุกคลัง</small></div></div>
@@ -515,15 +553,45 @@
             <div class="tile"><small>จุดสั่งซื้อ</small><b>${num(x.reorder_point)}</b></div>
             <div class="tile"><small>การตัดสต็อก</small><b style="font-size:20px">${x.track_expiry ? 'FEFO' : 'FIFO'}</b></div>
           </div>
+          ${(x.packs || []).length ? html`<div class="muted">หน่วยแพ็ก: ${x.packs.map((k) => `1 ${k.unit.name} = ${num(k.factor)} ${x.unit.name}${k.barcode ? ' (' + k.barcode + ')' : ''}`).join(' · ')}</div>` : null}
           <div class="panel"><h2>อยู่ที่ไหนบ้าง</h2>
-            <table class="stack"><thead><tr><th>คลัง</th><th>ตำแหน่ง</th><th>ล็อต</th><th>หมดอายุ</th><th class="n">คงเหลือ</th></tr></thead>
-            <tbody>${bal.value.map((b) => { const dl = daysLeft(b.exp_date); return html`<tr><td>${b.warehouse_code}</td><td>${b.location_code}</td><td>${b.lot_no || ''}</td>
-              <td>${b.exp_date ? html`${dateTh(b.exp_date)} ${dl != null && dl <= 30 ? html`<span class="badge">${dl < 0 ? 'หมดแล้ว' : dl + ' วัน'}</span>` : null}` : ''}</td><td class="n"><b>${num(b.qty)}</b></td></tr>`; })}</tbody></table>
+            <table class="stack"><thead><tr><th>คลัง</th><th>ตำแหน่ง</th><th>ล็อต</th><th>หมดอายุ</th><th class="n">คงเหลือ</th>${can('stock.writeoff') ? html`<th></th>` : null}</tr></thead>
+            <tbody>${bal.value.map((b, i) => { const dl = daysLeft(b.exp_date); return html`<tr><td>${b.warehouse_code}</td><td>${b.location_code}</td><td>${b.lot_no || ''}</td>
+              <td>${b.exp_date ? html`${dateTh(b.exp_date)} ${dl != null && dl <= 30 ? html`<span class="badge">${dl < 0 ? 'หมดแล้ว' : dl + ' วัน'}</span>` : null}` : ''}</td><td class="n"><b>${num(b.qty)}</b></td>
+              ${can('stock.writeoff') ? html`<td>${b.location_kind === 'bin' && +b.qty > 0 ? html`<button class="link" id=${'pd-wo-' + i} onClick=${() => startWo(b)}>ตัดทิ้ง</button>` : null}</td>` : null}</tr>`; })}</tbody></table>
+            ${wo.value ? html`<div class="wo-box"><b>ตัดของเสีย: ${wo.value.b.location_code}${wo.value.b.lot_no ? ' · ล็อต ' + wo.value.b.lot_no : ''}</b>
+              <div class="grid2"><label><span>จำนวน (${x.unit.name}) มี ${num(wo.value.b.qty)}</span><input id="pd-wo-qty" inputmode="decimal" value=${wo.value.qty} onInput=${(e) => (wo.value.qty = e.target.value)} /></label>
+                <label><span>เหตุผล</span><select id="pd-wo-reason" value=${wo.value.reason} onChange=${(e) => (wo.value.reason = e.target.value)}>${REASON.map(([k, t]) => html`<option value=${k}>${t}</option>`)}</select></label>
+                <label><span>หมายเหตุ</span><input id="pd-wo-note" value=${wo.value.note} onInput=${(e) => (wo.value.note = e.target.value)} placeholder="ไม่บังคับ" /></label></div>
+              ${wo.value.msg ? html`<div class="err-text">${wo.value.msg}</div>` : null}
+              <div class="row"><button class="main" id="pd-wo-ok" disabled=${woBusy.value || !(+wo.value.qty > 0) || +wo.value.qty > +wo.value.b.qty} onClick=${writeOff}>ยืนยันตัดทิ้ง</button><button onClick=${() => (wo.value = null)}>ยกเลิก</button></div></div>` : null}
             ${!bal.value.length ? html`<div class="muted">ไม่มีของในคลัง</div>` : null}</div>
           <div class="panel"><h2>บัตรคุมสินค้า (ล่าสุด)</h2>
             <table class="stack"><thead><tr><th>เวลา</th><th>รายการ</th><th>ตำแหน่ง / ล็อต</th><th class="n">เข้า/ออก</th><th class="n">คงเหลือ</th></tr></thead>
             <tbody>${card.value.slice(0, 30).map((m) => html`<tr><td>${timeTh(m.moved_at)}</td><td>${MOVE[m.move_type] || m.move_type}</td><td>${m.location_code}${m.lot_no ? ' · ' + m.lot_no : ''}</td>
               <td class="n" style=${{ color: +m.qty > 0 ? 'var(--ok)' : 'var(--acc)' }}>${+m.qty > 0 ? '+' : ''}${num(m.qty)}</td><td class="n">${num(m.balance_after)}</td></tr>`)}</tbody></table></div>`;
+      };
+    },
+  };
+
+  // ---------- pack units: type 2 ลัง and the server gets 48 ชิ้น (stock is always kept in the base unit) ----------
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const baseQty = (l) => String(r3((+l.qty || 0) * (+l.factor || 1)));
+  const scanStep = (p) => (p && p.scanned_pack ? +p.scanned_pack.factor : 1);   // one scan of a case barcode = one case
+  function bump(line, p) { line.qty = String(r3((+line.qty || 0) + scanStep(p) / (+line.factor || 1))); }
+  const QtyUnit = {
+    props: ['l', 'id', 'label'],
+    setup(props) {
+      const l = props.l;
+      if (l.factor == null) l.factor = scanStep(l.product);
+      return () => {
+        const packs = l.product.packs || [], u = l.product.unit.name;
+        if (!packs.length) return html`<label><span>${props.label || 'จำนวน'} (${u})</span><input id=${props.id} inputmode="decimal" value=${l.qty} onInput=${(e) => (l.qty = e.target.value)} /></label>`;
+        return html`<label><span>${props.label || 'จำนวน'}</span><div class="qty-unit">
+          <input id=${props.id} inputmode="decimal" value=${l.qty} onInput=${(e) => (l.qty = e.target.value)} />
+          <select id=${props.id + '-unit'} aria-label="หน่วย" value=${String(+l.factor)} onChange=${(e) => (l.factor = +e.target.value)}>
+            <option value="1">${u}</option>${packs.map((k) => html`<option value=${String(+k.factor)}>${k.unit.name} (${num(k.factor)} ${u})</option>`)}</select></div>
+          ${+l.factor > 1 && +l.qty > 0 ? html`<small class="muted">= ${num(baseQty(l))} ${u}</small>` : null}</label>`;
       };
     },
   };
@@ -537,7 +605,7 @@
       watch(() => store.wid, () => { loadLocs(); lines.value.forEach((l) => (l.location_id = '')); });
       function add(p) {
         const same = lines.value.find((l) => l.product.id === p.id && !p.track_expiry);
-        if (same) { same.qty = String(+same.qty + 1); return; }
+        if (same) { bump(same, p); return; }
         const line = reactive({ product: p, qty: '1', unit_cost: p.cost_price != null ? String(Math.round(+p.cost_price * 100) / 100) : '', lot_no: '', exp_date: '', location_id: (locs.value[0] || {}).id || '', hint: '' });
         lines.value.push(line);
         Api.get(`/putaway/suggest?product_id=${p.id}&warehouse_id=${store.wid}`).then((s2) => { if (s2.location_id) { line.location_id = s2.location_id; line.hint = `แนะนำ ${s2.code}: ${s2.reason}`; } }).catch(() => { });
@@ -547,7 +615,7 @@
         try {
           const label = `รับเข้า ${lines.value.length} รายการ`;
           const g = await Api.send('POST', '/receipts/quick', { warehouse_id: store.wid, supplier_name: supplier.value || null,
-            lines: lines.value.map((l) => ({ product_id: l.product.id, location_id: +l.location_id, qty: l.qty, unit_cost: can('cost.view') && l.unit_cost !== '' ? l.unit_cost : null, lot_no: l.lot_no || null, exp_date: l.exp_date || null })) }, label);
+            lines: lines.value.map((l) => ({ product_id: l.product.id, location_id: +l.location_id, qty: baseQty(l), unit_cost: can('cost.view') && l.unit_cost !== '' ? l.unit_cost : null, lot_no: l.lot_no || null, exp_date: l.exp_date || null })) }, label);
           if (g.queued) queuedMsg(label); else toast(`รับเข้าแล้ว ${g.doc_no}`);
           markStep('receive'); lines.value = []; supplier.value = ''; loadRecent();
         } catch (e) { msg.value = errText(e); }
@@ -566,8 +634,8 @@
             <div class="head"><div class="with-img"><${ProductImg} p=${l.product} cls="sm" /><div><b>${l.product.name}</b><br/><small class="muted">${l.product.sku}${l.product.track_expiry ? ' · ต้องระบุล็อตและวันหมดอายุ' : ''}</small></div></div>
               <button class="link" onClick=${() => lines.value.splice(i, 1)} aria-label="ลบรายการ">ลบ</button></div>
             <div class="grid2">
-              <label><span>จำนวน (${l.product.unit.name})</span><input id=${'gr-qty-' + i} inputmode="decimal" value=${l.qty} onInput=${(e) => (l.qty = e.target.value)} /></label>
-              ${can('cost.view') ? html`<label><span>ต้นทุนต่อหน่วย (บาท) เว้นว่าง = ใช้ทุนเฉลี่ยเดิม</span><input id=${'gr-cost-' + i} inputmode="decimal" value=${l.unit_cost} onInput=${(e) => (l.unit_cost = e.target.value)} /></label>` : null}
+              <${QtyUnit} l=${l} id=${'gr-qty-' + i} />
+              ${can('cost.view') ? html`<label><span>ต้นทุนต่อ${l.product.unit.name} (บาท) เว้นว่าง = ใช้ทุนเฉลี่ยเดิม</span><input id=${'gr-cost-' + i} inputmode="decimal" value=${l.unit_cost} onInput=${(e) => (l.unit_cost = e.target.value)} /></label>` : null}
               <label><span>ตำแหน่งจัดเก็บ</span><select id=${'gr-loc-' + i} value=${l.location_id} onChange=${(e) => (l.location_id = e.target.value)}><option value="">เลือก</option>${locs.value.map((c) => html`<option value=${c.id}>${c.code}</option>`)}</select>${l.hint ? html`<small class="muted">${l.hint}</small>` : null}</label>
               ${l.product.track_expiry ? html`
                 <label><span>เลขล็อต</span><input id=${'gr-lot-' + i} value=${l.lot_no} onInput=${(e) => (l.lot_no = e.target.value)} /></label>
@@ -586,10 +654,22 @@
     setup(props) {
       const asking = ref(null);
       const ST = { draft: ['ร่าง', 'gray'], confirmed: ['ยืนยันแล้ว', 'ok'], cancelled: ['ยกเลิก', ''] };
+      const TITLE = { PURCHASE: 'ใบรับสินค้า', RETURN_IN: 'ใบรับคืนสินค้าจากลูกค้า', SALE: 'ใบขายสินค้า', ISSUE: 'ใบเบิกสินค้า', RETURN: 'ใบคืนสินค้าให้ผู้ขาย', WRITEOFF: 'ใบตัดของเสีย' };
+      const REASON = { EXPIRED: 'หมดอายุ', DAMAGED: 'เสียหาย', LOST: 'สูญหาย', OTHER: 'อื่น ๆ' };
+      function print(d) {
+        const isGr = d.supplier_name !== undefined, kind = isGr ? (d.kind === 'RETURN' ? 'RETURN_IN' : 'PURCHASE') : d.type;
+        const party = isGr ? [d.kind === 'RETURN' ? 'ลูกค้า' : 'ผู้จำหน่าย', d.supplier_name] : [{ SALE: 'ลูกค้า', ISSUE: 'แผนกที่เบิก', RETURN: 'ผู้ขาย', WRITEOFF: 'เหตุผล' }[d.type] || 'ลูกค้า', d.type === 'WRITEOFF' ? REASON[d.reason] : d.customer_name];
+        const priced = !isGr && d.type === 'SALE';
+        window.WH.printDoc({ title: TITLE[kind] || 'เอกสาร', doc_no: d.doc_no, date: d.confirmed_at || d.created_at, status: ST[d.status][0], party: party[1] ? party : null,
+          extra: [['คลัง', (store.warehouses.find((w) => w.id === d.warehouse_id) || {}).name]], note: d.note, price: priced,
+          lines: d.lines.map((l) => ({ sku: l.product.sku, name: l.product.name, qty: l.qty, price: priced ? l.unit_price : null })),
+          total: priced ? d.lines.reduce((a, l) => a + +l.qty * +l.unit_price, 0) : null,
+          sign: kind === 'SALE' ? ['ผู้ขาย', 'ผู้ซื้อ'] : kind === 'WRITEOFF' ? ['ผู้ตัดของ', 'ผู้อนุมัติ'] : ['ผู้ส่ง', 'ผู้รับ'] });
+      }
       return () => html`<div class="panel"><h2>${props.title}</h2><div class="list">${(props.rows || []).map((d) => html`<div class="item">
         <span class="l"><b>${d.doc_no}</b><small>${timeTh(d.created_at)} · ${d.lines.length} รายการ${d.supplier_name ? ' · ' + d.supplier_name : ''}${d.customer_name ? ' · ' + d.customer_name : ''}</small>
           <small>${d.lines.slice(0, 2).map((l) => `${l.product.name} × ${num(l.qty)}`).join(', ')}${d.lines.length > 2 ? ' …' : ''}</small></span>
-        <span class="r"><span class=${'badge ' + ST[d.status][1]}>${ST[d.status][0]}</span><br/>
+        <span class="r"><span class=${'badge ' + ST[d.status][1]}>${ST[d.status][0]}</span><br/><button class="link" onClick=${() => print(d)}>พิมพ์</button>
           ${can('doc.cancel') && d.status !== 'cancelled' ? (asking.value === d.id
             ? html`<button class="link" onClick=${() => { asking.value = null; props.onCancel(d); }}>ยืนยันยกเลิก</button><button class="link" style="color:var(--soft)" onClick=${() => (asking.value = null)}>ไม่</button>`
             : html`<button class="link" onClick=${() => (asking.value = d.id)}>ยกเลิก</button>`) : null}</span></div>`)}
@@ -604,30 +684,30 @@
       onMounted(loadRecent);
       function add(p) {
         const same = lines.value.find((l) => l.product.id === p.id);
-        if (same) same.qty = String(+same.qty + 1);
+        if (same) bump(same, p);
         else lines.value.push(reactive({ product: p, qty: '1', unit_price: String(p.sale_price) }));
       }
       let t;
-      watch(() => [store.wid, lines.value.map((l) => `${l.product.id}:${l.qty}`).join()], () => {
+      watch(() => [store.wid, lines.value.map((l) => `${l.product.id}:${baseQty(l)}`).join()], () => {
         clearTimeout(t);
         t = setTimeout(async () => {
           const out = {};
           for (const l of lines.value) {
             if (!(+l.qty > 0)) continue;
-            try { out[l.product.id] = { picks: (await Api.post('/issues/preview-lots', { warehouse_id: store.wid, lines: [{ product_id: l.product.id, qty: l.qty }] }))[0].picks }; }
+            try { out[l.product.id] = { picks: (await Api.post('/issues/preview-lots', { warehouse_id: store.wid, lines: [{ product_id: l.product.id, qty: baseQty(l) }] }))[0].picks }; }
             catch (e) { out[l.product.id] = e.status === 0 ? { offline: true } : { error: errText(e), details: e.body && e.body.details }; }
           }
           preview.value = out;
         }, 250);
       }, { deep: true });
-      const totalAmt = computed(() => lines.value.reduce((a, l) => a + (+l.qty || 0) * (+l.unit_price || 0), 0));
+      const totalAmt = computed(() => lines.value.reduce((a, l) => a + (+baseQty(l) || 0) * (+l.unit_price || 0), 0));
       const ready = computed(() => lines.value.length && lines.value.every((l) => +l.qty > 0 && preview.value[l.product.id] && !preview.value[l.product.id].error));
       async function submit() {
         busy.value = true; msg.value = '';
         try {
           const label = `${type.value === 'SALE' ? 'ขาย' : 'เบิก'} ${lines.value.length} รายการ`;
           const d = await Api.send('POST', '/issues/quick', { type: type.value, warehouse_id: store.wid, customer_name: customer.value || null,
-            lines: lines.value.map((l) => ({ product_id: l.product.id, qty: l.qty, unit_price: l.unit_price || 0 })) }, label);
+            lines: lines.value.map((l) => ({ product_id: l.product.id, qty: baseQty(l), unit_price: l.unit_price || 0 })) }, label);
           if (d.queued) queuedMsg(label); else toast(`${type.value === 'SALE' ? 'ขาย' : 'เบิก'}แล้ว ${d.doc_no}`);
           markStep('issue'); lines.value = []; customer.value = ''; preview.value = {}; loadRecent();
         } catch (e) { msg.value = errText(e); }
@@ -646,8 +726,8 @@
             <div class="head"><div class="with-img"><${ProductImg} p=${l.product} cls="sm" /><div><b>${l.product.name}</b><br/><small class="muted">${l.product.sku} · มีในคลังนี้ตามล็อตด้านล่าง</small></div></div>
               <button class="link" onClick=${() => lines.value.splice(i, 1)}>ลบ</button></div>
             <div class="grid2">
-              <label><span>จำนวน (${l.product.unit.name})</span><input id=${'is-qty-' + i} inputmode="decimal" value=${l.qty} onInput=${(e) => (l.qty = e.target.value)} /></label>
-              <label><span>ราคาต่อหน่วย (บาท)</span><input id=${'is-price-' + i} inputmode="decimal" value=${l.unit_price} onInput=${(e) => (l.unit_price = e.target.value)} /></label>
+              <${QtyUnit} l=${l} id=${'is-qty-' + i} />
+              <label><span>ราคาต่อ${l.product.unit.name} (บาท)</span><input id=${'is-price-' + i} inputmode="decimal" value=${l.unit_price} onInput=${(e) => (l.unit_price = e.target.value)} /></label>
             </div>
             <div class="picks">${!pv ? 'กำลังเลือกล็อต…' : pv.offline ? 'ออฟไลน์: ระบบจะเลือกล็อตให้ตอนส่งข้อมูล' : pv.error ? html`<span class="err-text">${pv.error}${pv.details && pv.details.available ? ` (มี ${num(pv.details.available)})` : ''}</span>`
               : html`<span>ระบบจะหยิบ (${l.product.track_expiry ? 'หมดอายุก่อนออกก่อน' : 'เข้าก่อนออกก่อน'}):</span>${pv.picks.map((p) => html`<span>• ${p.location_code}${p.lot_no ? ' · ล็อต ' + p.lot_no : ''}${p.exp_date ? ' · หมดอายุ ' + dateTh(p.exp_date) : ''} → ${num(p.qty)}</span>`)}`}</div>
@@ -725,24 +805,28 @@
   const NAV = [
     ['หลัก', [['home', 'แดชบอร์ด', 'dash'], ['assistant', 'ผู้ช่วย AI', 'chat']]],
     ['คลังสินค้า', [['products', 'สินค้า', 'products'], ['stock', 'ยอดคงเหลือ', 'stock'], ['stock-low', 'ของใกล้หมด', 'low'],
-      ['transfers', 'โอนย้ายสินค้า', 'transfer', 'stock.view'], ['counts', 'ตรวจนับสต็อก', 'count', 'count.enter']]],
+      ['transfers', 'โอนย้ายสินค้า', 'transfer', 'stock.view'], ['counts', 'ตรวจนับสต็อก', 'count', 'count.enter'],
+      ['returns', 'คืนของ / ตัดของเสีย', 'ret', ['receipt.create', 'po.create', 'stock.writeoff']], ['labels', 'พิมพ์ฉลากบาร์โค้ด', 'tag', 'stock.view']]],
     ['จัดซื้อและรับเข้า', [['receive', 'รับสินค้าเข้า', 'receive', 'receipt.create'], ['pos', 'ใบสั่งซื้อ', 'po'], ['suppliers', 'ผู้ขาย', 'truck']]],
     ['ขายและส่งของ', [['issue', 'ขายหน้าร้าน / เบิก', 'issue', 'issue.create'], ['orders', 'ใบสั่งขาย', 'order'], ['waves', 'หยิบ แพ็ก ส่งของ', 'wave'],
       ['customers', 'ลูกค้า', 'people']]],
     ['รายงาน', [['reports', 'รายงาน', 'report', 'report.view'], ['kpis', 'ตัวชี้วัด', 'kpi', 'report.view']]],
     ['ระบบ', [['alerts', 'แจ้งเตือน', 'bell'], ['import', 'นำเข้าสินค้า', 'upload', 'import.run'], ['users', 'ผู้ใช้และสิทธิ์', 'shield', 'admin.users'],
-      ['settings', 'ตั้งค่า LINE และ AI', 'gear', 'admin.users'], ['help', 'คู่มือการใช้งาน', 'book'], ['more', 'โปรไฟล์', 'user']]],
+      ['setup', 'คลัง ชั้นวาง และหมวด', 'wh', 'setup.edit'], ['settings', 'ตั้งค่า LINE และ AI', 'gear', 'admin.users'],
+      ['backup', 'สำรองข้อมูล', 'save', 'admin.users'], ['help', 'คู่มือการใช้งาน', 'book'], ['more', 'โปรไฟล์', 'user']]],
   ];
   const DESC = { home: 'ภาพรวม กราฟ และรายการลัด', assistant: 'ถามเรื่องสต็อก ยอดขาย หรือให้ช่วยสรุป', products: 'ค้นหา เพิ่ม และดูการ์ดสินค้า', stock: 'ยอดตามคลัง ตำแหน่ง และล็อต', 'stock-low': 'รายการที่ต่ำกว่าจุดสั่งซื้อ',
     transfers: 'ย้ายของระหว่างชั้นวางหรือระหว่างคลัง', counts: 'นับของจริงแล้วปรับยอดให้ตรง', receive: 'บันทึกใบรับสินค้าเข้าคลัง', pos: 'สั่งซื้อ อนุมัติ และรับของตามใบ',
     suppliers: 'รายชื่อผู้ขายและระยะส่งของ', issue: 'ขายหรือเบิก ระบบเลือกล็อตให้', orders: 'ใบสั่งขายของลูกค้า', waves: 'รวมใบสั่งขายไปหยิบทีเดียว แล้วแพ็กส่ง',
     customers: 'รายชื่อลูกค้า', reports: 'ดูบนจอ ดาวน์โหลด Excel และ PDF', kpis: 'อัตราหมุนเวียน ความแม่นยำ ส่งทันเวลา', alerts: 'ของใกล้หมดและใกล้หมดอายุ',
     import: 'เพิ่มสินค้าทีละมากจาก Excel หรือ CSV', users: 'เพิ่มผู้ใช้ กำหนดบทบาท สิทธิ์ และคลัง', settings: 'ส่งการแจ้งเตือนเข้า LINE', help: 'วิธีใช้แต่ละหน้า',
-    more: 'บัญชี โหมดออฟไลน์ และบันทึกการใช้งาน' };
+    more: 'บัญชี โหมดออฟไลน์ และบันทึกการใช้งาน', returns: 'ลูกค้าคืน คืนผู้ขาย และตัดของหมดอายุหรือเสียหาย', labels: 'ฉลากสินค้าและป้ายชั้นวางพร้อมบาร์โค้ด',
+    setup: 'เพิ่มคลัง ชั้นวาง และหมวดสินค้า', backup: 'ดาวน์โหลดข้อมูลทั้งหมดเป็นไฟล์ Excel' };
   const EXTRA = [];  // pages added by pages-*.js: [test(route), render(route)]
   const page = (test, render) => EXTRA.push([test, render]);
   const MOBILE_TABS = [['home', 'หน้าแรก', 'home'], ['products', 'ค้นหา', 'search'], ['alerts', 'แจ้งเตือน', 'bell'], ['more', 'โปรไฟล์', 'user']];
-  const navItems = () => NAV.flatMap((g) => g[1]).filter((x) => !x[3] || can(x[3]));
+  const allowed = (x) => !x[3] || (Array.isArray(x[3]) ? x[3].some((c) => can(c)) : can(x[3]));
+  const navItems = () => NAV.flatMap((g) => g[1]).filter(allowed);
   const PREFIX = [['product', 'products'], ['count-', 'counts'], ['po-', 'pos'], ['order-', 'orders'], ['wave-', 'waves']];
   const navKey = (r) => { const hit = PREFIX.find(([pf]) => r.startsWith(pf)); return hit ? hit[1] : r; };
   const titleOf = (r) => (r.startsWith('product-') && r !== 'product-new' ? 'รายละเอียดสินค้า' : (NAV.flatMap((g) => g[1]).find((x) => x[0] === navKey(r)) || [0, 'แดชบอร์ด'])[1]);
@@ -785,7 +869,7 @@
             <div class="brand">${Logo()}<span>คลังสินค้า<small>${Api.mode === 'demo' ? 'เดโม' : 'Warehouse'}</small></span></div>
             <form class="sbox" role="search" onSubmit=${search}>${Icon('search')}<input name="q" id="side-search" placeholder="ค้นหาสินค้า" aria-label="ค้นหาสินค้า" autocomplete="off" /></form>
             <nav>${NAV.map(([g, items]) => {
-              const shown = items.filter((x) => !x[3] || can(x[3]));
+              const shown = items.filter(allowed);
               return shown.length ? html`<div class="grp"><div class="gl">${g}</div>${shown.map(([k, l, ic]) => html`<a href=${'#' + k} class=${key === k ? 'on' : ''}>${Icon(ic)}<span>${l}</span>${k === 'alerts' ? badge : null}</a>`)}</div>` : null;
             })}</nav>
             <button class="logout" onClick=${logout}>${Icon('logout')}<span>ออกจากระบบ</span></button>
@@ -813,7 +897,7 @@
     },
   };
 
-  window.WH = { Vue, html, h, Api, store, can, toast, errText, go, num, money, pad, today, dateTh, timeTh, daysLeft, MOVE, Icon, ICONS, ProductPicker, ProductImg, PhotoEdit, shrinkPhoto, DocList,
+  window.WH = { QtyUnit, baseQty, bump, Vue, html, h, Api, store, can, toast, errText, go, num, money, pad, today, dateTh, timeTh, daysLeft, MOVE, Icon, ICONS, ProductPicker, ProductImg, PhotoEdit, shrinkPhoto, DocList,
     page, markStep, net, queuedMsg, cachedProducts, SecHead, Gauge, CHART, App, labelTables: () => labelTables() };
 
   // phones show each table row as a card: copy the column names into each cell's label

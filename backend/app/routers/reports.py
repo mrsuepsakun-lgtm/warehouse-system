@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import security
 from ..db import get_db
-from ..models import (Category, Issue, IssueLine, Location, Lot, Product, PurchaseOrder, SalesOrder, SOLine,
+from ..models import (Category, GoodsReceipt, Issue, IssueLine, Location, Lot, Product, PurchaseOrder, SalesOrder, SOLine,
                       StockBalance, StockCount, StockMovement, User, Warehouse)
 from ..services import dec, not_cancelled_out
 
@@ -20,10 +20,11 @@ router = APIRouter()
 FONT_DIR = Path(__file__).resolve().parent.parent / "fonts"
 TYPES = {"OPENING": "ยอดยกมา", "RECEIPT": "รับเข้า", "SALE": "ขาย", "ISSUE": "เบิก", "REVERSAL": "ยกเลิก",
          "TRANSFER_OUT": "โอนออก", "TRANSFER_IN": "โอนเข้า", "ADJUST": "ปรับยอด", "PICK_OUT": "หยิบออก",
-         "PICK_IN": "เข้าจุดแพ็ก"}
+         "PICK_IN": "เข้าจุดแพ็ก", "RETURN_IN": "ลูกค้าคืน", "RETURN": "คืนผู้ขาย", "WRITEOFF": "ตัดของเสีย"}
 REPORTS = {"stock": "ยอดคงเหลือตามคลัง", "valuation": "มูลค่าสต็อกตามหมวด", "movements": "ความเคลื่อนไหวสินค้า",
            "reorder": "สินค้าที่ควรสั่งซื้อ", "expiry": "ล็อตใกล้หมดอายุ", "sales": "ยอดขายตามสินค้า",
-           "counts": "ผลการตรวจนับ"}
+           "counts": "ผลการตรวจนับ", "returns": "คืนของและตัดของเสีย"}
+REASONS = {"EXPIRED": "หมดอายุ", "DAMAGED": "เสียหาย", "LOST": "สูญหาย", "OTHER": "อื่น ๆ"}
 
 
 def err(status: int, code: str, message: str):
@@ -103,6 +104,43 @@ def build(kind: str, db: Session, user: User, warehouse_id: int | None, date_fro
                 "columns": [_col("at", "เวลา"), _col("type", "ประเภท"), _col("sku", "SKU"), _col("name", "สินค้า"),
                             _col("warehouse", "คลัง"), _col("location", "ตำแหน่ง"), _col("qty", "จำนวน", True),
                             _col("balance", "คงเหลือรวม", True)]}
+    if kind == "returns":
+        q = (select(StockMovement, Product, Location).join(Product, StockMovement.product_id == Product.id)
+             .join(Location, StockMovement.location_id == Location.id)
+             .where(StockMovement.move_type.in_(["RETURN_IN", "RETURN", "WRITEOFF"]), StockMovement.moved_at >= start,
+                    StockMovement.moved_at < end, not_cancelled_out(),
+                    ~((StockMovement.doc_type == "GR") & StockMovement.doc_id.in_(
+                        select(GoodsReceipt.id).where(GoodsReceipt.status == "cancelled"))))
+             .order_by(StockMovement.id.desc()))
+        if warehouse_id:
+            q = q.where(Location.warehouse_id == warehouse_id)
+        found = db.execute(q.limit(2000)).all()
+        gids = {m.doc_id for m, _, _ in found if m.doc_type == "GR"}
+        iids = {m.doc_id for m, _, _ in found if m.doc_type == "IS"}
+        grs = {g.id: g for g in db.scalars(select(GoodsReceipt).where(GoodsReceipt.id.in_(gids or [0])))}
+        iss = {i.id: i for i in db.scalars(select(Issue).where(Issue.id.in_(iids or [0])))}
+        rows, total = [], Decimal(0)
+        for m, p, loc in found:
+            d = grs.get(m.doc_id) if m.doc_type == "GR" else iss.get(m.doc_id)
+            r = {"at": m.moved_at.strftime("%Y-%m-%d %H:%M"), "type": TYPES.get(m.move_type, m.move_type),
+                 "doc_no": d.doc_no if d else "", "who": (getattr(d, "supplier_name", None) if m.doc_type == "GR"
+                                                          else getattr(d, "customer_name", None)) or "",
+                 "reason": REASONS.get(getattr(d, "reason", None) or "", "") if m.move_type == "WRITEOFF" else "",
+                 "sku": p.sku, "name": p.name, "warehouse": whs[loc.warehouse_id].name, "qty": dec(m.qty)}
+            if cost:
+                v = (Decimal(m.qty) * Decimal(m.unit_cost)).quantize(Decimal("0.01"))
+                r["value"] = dec(v)
+                if m.move_type == "WRITEOFF":
+                    total += -v
+            rows.append(r)
+        cols = [_col("at", "เวลา"), _col("type", "ประเภท"), _col("doc_no", "เลขที่"), _col("who", "ลูกค้า/ผู้ขาย"),
+                _col("reason", "เหตุผล"), _col("sku", "SKU"), _col("name", "สินค้า"), _col("warehouse", "คลัง"),
+                _col("qty", "จำนวน", True)]
+        summary = {"รายการ": len(rows)}
+        if cost:
+            cols.append(_col("value", "มูลค่าทุน", True))
+            summary["มูลค่าของเสียที่ตัดทิ้ง"] = dec(total)
+        return {"title": f"{REPORTS[kind]} {period}", "rows": rows, "summary": summary, "columns": cols}
     if kind == "reorder":
         rows = []
         for p in db.scalars(select(Product).where(Product.is_active.is_(True), Product.reorder_point > 0).order_by(Product.sku)):

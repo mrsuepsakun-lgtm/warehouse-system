@@ -346,3 +346,57 @@ def import_template(_: User = Depends(security.need("import.run"))):
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": 'attachment; filename="product-import-template.xlsx"'})
+
+
+# ---------- backup: every table to one Excel file ----------
+EXPORT_SKIP_TABLES = {"product_images", "idempotency_keys", "settings"}   # photos, technical, and secret keys
+EXPORT_SKIP_COLUMNS = {"password_hash", "token_version"}
+EXPORT_MAX_ROWS = 200_000   # Excel holds about a million rows a sheet; this keeps the file reasonable
+
+
+def _cell(v):
+    from datetime import date, datetime
+    if v is None or isinstance(v, (int, float, str, bool, date, datetime)):
+        return v
+    if isinstance(v, Decimal):
+        return float(v)
+    if isinstance(v, (bytes, bytearray)):
+        return None
+    return str(v)
+
+
+@router.get("/admin/export")
+def export_all(db: Session = Depends(get_db), user: User = Depends(security.need("admin.users"))):
+    """A backup copy of the data that a person can open in Excel: one sheet per table.
+    Product photos, password hashes and stored keys (AI, LINE) are left out on purpose."""
+    from datetime import datetime
+    from openpyxl import Workbook
+    from ..db import Base
+    wb = Workbook(write_only=True)
+    info = wb.create_sheet("README")
+    info.append(["สำรองข้อมูลระบบคลังสินค้า", datetime.now().strftime("%Y-%m-%d %H:%M")])
+    info.append(["ไม่รวม", "รูปสินค้า รหัสผ่าน และคีย์ AI/LINE (ต้องตั้งค่าใหม่ถ้าย้ายระบบ)"])
+    counts = []
+    for table in Base.metadata.sorted_tables:
+        if table.name in EXPORT_SKIP_TABLES:
+            continue
+        cols = [c for c in table.columns if c.name not in EXPORT_SKIP_COLUMNS]
+        ws = wb.create_sheet(table.name[:31])
+        ws.append([c.name for c in cols])
+        n = 0
+        for row in db.execute(select(*cols).order_by(*table.primary_key.columns).limit(EXPORT_MAX_ROWS)):
+            ws.append([_cell(v) for v in row])
+            n += 1
+        counts.append([table.name, n])
+    info.append([])
+    info.append(["ตาราง", "จำนวนแถว"])
+    for c in counts:
+        info.append(c)
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    audit(db, user.id, "export", "backup", 0, after={"tables": len(counts)})
+    db.commit()
+    name = f"warehouse-backup-{datetime.now():%Y%m%d-%H%M}.xlsx"
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})

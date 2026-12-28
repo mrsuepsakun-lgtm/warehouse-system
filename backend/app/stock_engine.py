@@ -170,14 +170,14 @@ def plan_issue(db: Session, product_id: int, qty: Decimal, warehouse_id: int | N
 
 def issue(db: Session, *, product_id: int, qty: Decimal, warehouse_id: int | None = None, doc_type: str = "IS",
           doc_id: int = 0, user_id: int | None = None, move_type: str = "ISSUE",
-          location_id: int | None = None, held: dict[tuple, Decimal] | None = None) -> list[StockMovement]:
+          location_id: int | None = None, held: dict[tuple, Decimal] | None = None, lot_id=ANY) -> list[StockMovement]:
     qty = Decimal(qty)
     if qty <= 0:
         raise StockError("BAD_QTY", "จำนวนต้องมากกว่า 0")
     product = db.get(Product, product_id, with_for_update=True)
     if product is None:
         raise StockError("NOT_FOUND", "ไม่พบสินค้า")
-    picks = plan_issue(db, product_id, qty, warehouse_id, lock=True, location_id=location_id, held=held)
+    picks = plan_issue(db, product_id, qty, warehouse_id, lock=True, location_id=location_id, held=held, lot_id=lot_id)
     total = product_total(db, product_id)
     moves = []
     for p in picks:
