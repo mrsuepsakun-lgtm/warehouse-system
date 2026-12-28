@@ -363,7 +363,7 @@ class AIError(Exception):
 
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
-GEMINI_FALLBACK = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]   # tried in turn when the chosen model is busy or gone
+GEMINI_FALLBACK = ["gemini-flash-lite-latest", "gemini-2.5-flash"]   # tried in turn when the chosen model is busy or gone
 
 
 def _http_error(status: int, body: str) -> AIError:
@@ -393,6 +393,13 @@ def _post(url: str, headers: dict, payload: dict, timeout: float):
         raise AIError(f"ติดต่อ AI ไม่ได้ ({type(e).__name__})") from e
 
 
+def _thinking(model: str) -> dict:
+    """Keep thinking short so answers come back fast on a free plan."""
+    if re.search(r"gemini-(1\.|2\.)", model):
+        return {"thinkingBudget": 0}
+    return {"thinkingLevel": "low"}
+
+
 def _call_gemini(cfg: dict, messages: list[dict], timeout: float) -> str:
     """Gemini's own endpoint. New AI Studio keys (AQ.…) are refused by its OpenAI-compatible endpoint,
     while x-goog-api-key on the native endpoint accepts both AQ.… and AIza… keys."""
@@ -410,13 +417,24 @@ def _call_gemini(cfg: dict, messages: list[dict], timeout: float) -> str:
             models.append(m)
     last = AIError("AI ไม่ตอบ")
     for i, model in enumerate(models):
-        for attempt in range(2):
-            r = _post(f"https://{GEMINI_HOST}/v1beta/models/{model}:generateContent", headers, payload, timeout)
-            if r.status_code in (500, 502, 503, 504) and attempt == 0:
-                time.sleep(1.5)
+        more = i < len(models) - 1
+        body = dict(payload, generationConfig=dict(payload["generationConfig"], thinkingConfig=_thinking(model)))
+        try:
+            for attempt in range(2):
+                r = _post(f"https://{GEMINI_HOST}/v1beta/models/{model}:generateContent", headers, body, timeout)
+                if r.status_code == 400 and "thinking" in (r.text or "").lower() and "thinkingConfig" in body["generationConfig"]:
+                    body = dict(body, generationConfig=payload["generationConfig"])   # model takes no thinking setting
+                    continue
+                if r.status_code in (500, 502, 503, 504) and attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                break
+        except AIError as e:              # timeout or network error: the next model may answer faster
+            if more:
+                last = e
                 continue
-            break
-        if r.status_code in (404, 500, 502, 503, 504) and i < len(models) - 1:
+            raise
+        if r.status_code in (404, 500, 502, 503, 504) and more:
             last = _http_error(r.status_code, r.text)
             continue                      # busy or unknown model: try the next free model
         if r.status_code >= 400:
@@ -432,7 +450,7 @@ def _call_gemini(cfg: dict, messages: list[dict], timeout: float) -> str:
     raise last
 
 
-def call_model(cfg: dict, messages: list[dict], timeout: float = 40) -> str:
+def call_model(cfg: dict, messages: list[dict], timeout: float = 30) -> str:
     if cfg.get("provider") == "gemini" or GEMINI_HOST in (cfg.get("base_url") or ""):
         text = _call_gemini(cfg, messages, timeout)
     else:

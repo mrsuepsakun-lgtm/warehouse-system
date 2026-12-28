@@ -168,11 +168,35 @@ def test_gemini_uses_native_endpoint_with_retry_and_fallback(monkeypatch):
     assert out == "พร้อมใช้งาน"
     urls = [c[0] for c in calls]
     assert urls[0].endswith("/v1beta/models/gemini-flash-latest:generateContent") and urls[1] == urls[0]   # one retry
-    assert urls[2].endswith("/models/gemini-2.5-flash:generateContent")                                   # then fallback
+    assert urls[2].endswith("/models/gemini-flash-lite-latest:generateContent")                           # then fallback
     url, headers, body = calls[0]
     assert headers["x-goog-api-key"] == "AQ.test-key" and "Authorization" not in headers
     assert body["systemInstruction"]["parts"][0]["text"] == "กฎ"
     assert [c["role"] for c in body["contents"]] == ["user", "model", "user"]
+    assert body["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert assistant._thinking("gemini-2.5-flash") == {"thinkingBudget": 0}
+
+    # a timeout on the first model moves on to the next one
+    seen = []
+
+    def slow_then_ok(url, **k):
+        seen.append(url)
+        if len(seen) == 1:
+            raise httpx.ReadTimeout("slow")
+        return R(200, {"candidates": [{"content": {"parts": [{"text": "ตอบแล้ว"}]}}]})
+    monkeypatch.setattr(httpx, "post", slow_then_ok)
+    assert assistant.call_model(cfg, [{"role": "user", "content": "x"}]) == "ตอบแล้ว" and len(seen) == 2
+
+    # a model that refuses the thinking setting is asked again without it
+    sent2 = []
+
+    def no_thinking(url, **k):
+        sent2.append(k["json"])
+        if "thinkingConfig" in k["json"]["generationConfig"]:
+            return R(400, {}, '{"error":{"message":"thinking_level is not supported"}}')
+        return R(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+    monkeypatch.setattr(httpx, "post", no_thinking)
+    assert assistant.call_model(cfg, [{"role": "user", "content": "x"}]) == "ok" and len(sent2) == 2
 
     monkeypatch.setattr(httpx, "post", lambda url, **k: R(400, {}, '{"error":{"message":"API key not valid"}}'))
     try:

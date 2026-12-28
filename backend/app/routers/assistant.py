@@ -91,7 +91,7 @@ def test_ai(db: Session = Depends(get_db), _: User = Depends(security.need("admi
     if not cfg["api_key"]:
         err(422, "AI_NOT_SET", "ยังไม่ได้ใส่คีย์ AI")
     try:
-        text = assistant.call_model(cfg, [{"role": "user", "content": "ตอบคำว่า พร้อมใช้งาน เท่านั้น"}], timeout=25)
+        text = assistant.call_model(cfg, [{"role": "user", "content": "ตอบคำว่า พร้อมใช้งาน เท่านั้น"}], timeout=20)
     except assistant.AIError as e:
         err(502, "AI_FAILED", str(e))
     return {"ok": True, "reply": text[:200], "model": cfg["model"]}
