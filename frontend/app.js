@@ -285,9 +285,9 @@
     },
   };
 
-  function Gauge(pct) {
+  function Gauge(pct, label = 'สต็อกเพียงพอ') {
     const p = Math.max(0, Math.min(100, Number(pct) || 0));
-    return h('svg', { class: 'gauge', viewBox: '0 0 200 118', role: 'img', 'aria-label': `สต็อกเพียงพอ ${p}%`,
+    return h('svg', { class: 'gauge', viewBox: '0 0 200 118', role: 'img', 'aria-label': `${label} ${p}%`,
       innerHTML: `<path d="M20 100 A80 80 0 0 1 180 100" pathLength="100" fill="none" stroke="#e6e8ef" stroke-width="18" stroke-linecap="round"/>
         <path d="M20 100 A80 80 0 0 1 180 100" pathLength="100" fill="none" stroke="#d7182a" stroke-width="18" stroke-linecap="round" stroke-dasharray="${p} 100"/>
         <text x="100" y="92" text-anchor="middle" font-size="30" font-weight="700" fill="currentColor">${p}%</text>
@@ -319,7 +319,7 @@
           </div>
           ${SecHead('dash', 'ภาพรวมคลัง', [['สินค้า', D.product_count], ['ใกล้หมด', D.low_stock], ['ใกล้หมดอายุ', D.near_expiry_lots]])}
           <div class="kpis">
-            <div class="kpi"><small>มูลค่าสต็อก</small><b>${D.stock_value == null ? 'ไม่มีสิทธิ์ดู' : money(D.stock_value)}</b><span>${D.product_count} รายการ · ราคาทุนเฉลี่ย</span></div>
+            <div class="kpi"><small>มูลค่าสต็อก</small><b>${D.stock_value == null ? 'ไม่มีสิทธิ์ดู' : money(D.stock_value)}</b><span>${D.product_count} รายการ · รวมทุกคลัง · ราคาทุนเฉลี่ย</span></div>
             <button class=${'kpi' + (D.low_stock ? ' hot' : '')} onClick=${() => go('stock-low')}><small>ของใกล้หมด</small><b>${D.low_stock}</b><span>ต่ำกว่าจุดสั่งซื้อ</span></button>
             <button class=${'kpi' + (D.near_expiry_lots ? ' hot' : '')} onClick=${() => go('alerts')}><small>ล็อตใกล้หมดอายุ</small><b>${D.near_expiry_lots}</b><span>ภายใน 30 วัน</span></button>
             <button class="kpi" onClick=${() => go('alerts')}><small>แจ้งเตือนที่ยังไม่อ่าน</small><b>${D.unread_alerts}</b><span>แตะเพื่อดู</span></button>

@@ -66,7 +66,7 @@
         if (err.value) return html`<div class="panel err-text">${err.value}</div>`;
         if (!k.value) return html`<div class="panel muted">กำลังโหลด…</div>`;
         const x = k.value;
-        return html`<h1>ตัวชี้วัด 30 วันล่าสุด</h1>
+        return html`<h1>ตัวชี้วัด 30 วันล่าสุด</h1><div class="muted">เฉพาะคลังที่เลือกอยู่ด้านบน</div>
           <div class="kpis">
             <div class="kpi"><small>อัตราหมุนเวียนสินค้า</small><b>${x.turnover}</b><span>รอบต่อปี (คิดจาก 30 วัน)</span></div>
             <div class="kpi"><small>ความแม่นยำสต็อก</small><b>${pct(x.count_accuracy)}</b><span>จากรอบตรวจนับที่ปิดแล้ว</span></div>
@@ -74,7 +74,7 @@
             <div class=${'kpi' + (x.orders_late ? ' hot' : '')}><small>ใบสั่งขายเลยกำหนด</small><b>${x.orders_late}</b><span>ส่งแล้ว ${x.orders_shipped}/${x.orders_total} ใบ</span></div>
           </div>
           <div class="charts">
-            <div class="card">${SecHead('kpi', 'อัตราส่งของสำเร็จ', null)}${Gauge(x.ship_rate || 0)}<div class="muted center">ใบสั่งขายที่ส่งแล้วจากที่ยืนยัน</div></div>
+            <div class="card">${SecHead('kpi', 'อัตราส่งของสำเร็จ', null)}${x.ship_rate == null ? html`<div class="muted center" style="padding:28px 0">ยังไม่มีใบสั่งขายที่ยืนยัน</div>` : Gauge(x.ship_rate, 'ส่งของสำเร็จ')}<div class="muted center">ใบสั่งขายที่ส่งแล้วจากที่ยืนยัน</div></div>
             <div class="card wide">${SecHead('low', 'ของจะหมดในกี่วัน (เรียงจากน้อยไปมาก)', null)}
               <table class="stack"><thead><tr><th>สินค้า</th><th class="n">คงเหลือ</th><th class="n">ออกเฉลี่ย/วัน</th><th class="n">พอขายอีก</th></tr></thead>
                 <tbody>${x.days_cover.filter((c) => c.days_cover != null).map((c) => html`<tr><td>${c.name}</td><td class="n">${num(c.on_hand)}</td><td class="n">${c.daily_out}</td>
