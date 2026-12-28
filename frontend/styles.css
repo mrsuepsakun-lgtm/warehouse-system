@@ -157,7 +157,7 @@ td.n,th.n{text-align:end;white-space:nowrap}
 .spread{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 
 /* login */
-.login{min-height:100%;display:grid;place-items:center;padding:20px;background:radial-gradient(120% 80% at 100% 0,#3a1220 0,transparent 55%),var(--side)}
+.login{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px;background:radial-gradient(120% 80% at 100% 0,#3a1220 0,transparent 55%),var(--side)}
 .login .card{width:min(440px,100%);gap:14px;padding:24px;border:0}
 .login .brand{display:flex;gap:10px;align-items:center;font-weight:700;font-size:18px}
 .login .brand svg{width:36px;height:36px}
