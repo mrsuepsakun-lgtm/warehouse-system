@@ -226,31 +226,97 @@
   };
 
   // ---------- pages ----------
+  const PwInput = (id, val, set, auto, ph) => {
+    const show = ref(false);
+    return () => html`<span class="pw-wrap"><input id=${id} type=${show.value ? 'text' : 'password'} autocomplete=${auto} placeholder=${ph || ''} value=${val()} onInput=${(e) => set(e.target.value)} />
+      <button type="button" class="pw-eye" aria-label=${show.value ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'} onClick=${() => (show.value = !show.value)}>${show.value ? 'ซ่อน' : 'แสดง'}</button></span>`;
+  };
+
   const Login = {
     setup() {
-      const username = ref(''), password = ref(''), busy = ref(false), msg = ref('');
+      const username = ref(''), password = ref(''), busy = ref(false), msg = ref(''), mode = ref('login'), open = ref(false), done = ref('');
+      const reg = reactive({ username: '', full_name: '', password: '', password2: '', note: '' });
+      const pwLogin = PwInput('login-pass', () => password.value, (v) => (password.value = v), 'current-password');
+      const pwReg = PwInput('reg-pass', () => reg.password, (v) => (reg.password = v), 'new-password', 'อย่างน้อย 8 ตัว');
+      const pwReg2 = PwInput('reg-pass2', () => reg.password2, (v) => (reg.password2 = v), 'new-password');
+      onMounted(async () => { try { open.value = (await Api.get('/auth/signup-open')).open; } catch (e) { open.value = false; } });
       async function submit(e) {
         e && e.preventDefault(); busy.value = true; msg.value = '';
         try { await Api.login(username.value.trim(), password.value); await afterLogin(); go('home'); }
         catch (err) { msg.value = errText(err); }
         busy.value = false;
       }
+      async function register(e) {
+        e && e.preventDefault(); msg.value = '';
+        if (!/^[a-zA-Z0-9_.-]{3,50}$/.test(reg.username.trim())) { msg.value = 'ชื่อผู้ใช้ใช้ได้เฉพาะ a-z 0-9 _ . - อย่างน้อย 3 ตัว'; return; }
+        if (!reg.full_name.trim()) { msg.value = 'กรุณาใส่ชื่อ-นามสกุล'; return; }
+        if (reg.password.length < 8) { msg.value = 'รหัสผ่านต้องมีอย่างน้อย 8 ตัว'; return; }
+        if (reg.password !== reg.password2) { msg.value = 'รหัสผ่านสองช่องไม่ตรงกัน'; return; }
+        busy.value = true;
+        try {
+          const r = await Api.post('/auth/register', { username: reg.username.trim(), full_name: reg.full_name.trim(), password: reg.password, note: reg.note.trim() || null });
+          done.value = r.message; username.value = reg.username.trim().toLowerCase(); password.value = '';
+          Object.assign(reg, { username: '', full_name: '', password: '', password2: '', note: '' }); mode.value = 'login';
+        } catch (err) { msg.value = errText(err); }
+        busy.value = false;
+      }
+      const toMode = (m) => { mode.value = m; msg.value = ''; done.value = ''; };
       function quick(u) { username.value = u; password.value = 'demo1234'; submit(); }
       return () => html`<div class="login"><div class="card">
         <div class="brand" style="color:var(--ink)">${Logo()} ระบบคลังสินค้า</div>
+        ${mode.value === 'login' ? html`
         <h1>เข้าสู่ระบบ</h1>
+        ${done.value ? html`<div class="ok-text">${done.value}</div>` : null}
         <form onSubmit=${submit} style="display:grid;gap:12px">
           <label><span>ชื่อผู้ใช้</span><input id="login-user" autocomplete="username" autocapitalize="none" value=${username.value} onInput=${(e) => (username.value = e.target.value)} /></label>
-          <label><span>รหัสผ่าน</span><input id="login-pass" type="password" autocomplete="current-password" value=${password.value} onInput=${(e) => (password.value = e.target.value)} /></label>
+          <label><span>รหัสผ่าน</span>${pwLogin()}</label>
           ${msg.value ? html`<div class="err-text">${msg.value}</div>` : null}
           <button class="main" disabled=${busy.value}>${busy.value ? 'กำลังเข้า…' : 'เข้าสู่ระบบ'}</button>
         </form>
-        ${Api.mode === 'demo' ? html`<div class="who-list">
+        ${open.value ? html`<div class="center muted">ยังไม่มีบัญชี? <button type="button" class="link" id="to-register" onClick=${() => toMode('register')}>ขอเปิดบัญชีใหม่</button></div>`
+          : html`<div class="center muted">ยังไม่มีบัญชี ให้ผู้ดูแลระบบสร้างให้ที่เมนูผู้ใช้และสิทธิ์</div>`}` : html`
+        <h1>ขอเปิดบัญชีใหม่</h1>
+        <div class="muted">ผู้ดูแลระบบจะอนุมัติและกำหนดบทบาทกับคลังที่ใช้ได้ก่อน จึงจะเข้าใช้ได้</div>
+        <form onSubmit=${register} style="display:grid;gap:12px">
+          <label><span>ชื่อ-นามสกุล</span><input id="reg-name" autocomplete="name" value=${reg.full_name} onInput=${(e) => (reg.full_name = e.target.value)} /></label>
+          <label><span>ชื่อผู้ใช้ (ภาษาอังกฤษหรือตัวเลข)</span><input id="reg-user" autocomplete="username" autocapitalize="none" value=${reg.username} onInput=${(e) => (reg.username = e.target.value)} /></label>
+          <label><span>รหัสผ่าน</span>${pwReg()}</label>
+          <label><span>ยืนยันรหัสผ่าน</span>${pwReg2()}</label>
+          <label><span>ตำแหน่งหรือคลังที่ทำงาน (ไม่บังคับ)</span><input id="reg-note" maxlength="300" placeholder="เช่น พนักงานคลังขอนแก่น" value=${reg.note} onInput=${(e) => (reg.note = e.target.value)} /></label>
+          ${msg.value ? html`<div class="err-text">${msg.value}</div>` : null}
+          <button class="main" disabled=${busy.value}>${busy.value ? 'กำลังส่ง…' : 'ส่งคำขอ'}</button>
+          <button type="button" onClick=${() => toMode('login')}>กลับไปเข้าสู่ระบบ</button>
+        </form>`}
+        ${Api.mode === 'demo' && mode.value === 'login' ? html`<div class="who-list">
           <div class="demo-note">เดโม: แตะเพื่อเข้าในบทบาทต่าง ๆ (รหัสผ่าน demo1234) ข้อมูลเป็นตัวอย่างและเก็บในเครื่องนี้เท่านั้น</div>
           ${window.DemoAPI.users.map((u) => html`<button type="button" class="item" onClick=${() => quick(u.username)}>
             <span class="l"><b>${u.role_name}</b><small>${u.full_name} · ${u.username}</small></span><span class="badge gray">เข้าใช้</span></button>`)}
         </div>` : null}
       </div></div>`;
+    },
+  };
+
+  const ChangePassword = {
+    setup() {
+      const f = reactive({ old: '', pw: '', pw2: '' }), msg = ref(''), busy = ref(false), openForm = ref(false);
+      const a = PwInput('cp-old', () => f.old, (v) => (f.old = v), 'current-password');
+      const b = PwInput('cp-new', () => f.pw, (v) => (f.pw = v), 'new-password', 'อย่างน้อย 8 ตัว');
+      const c = PwInput('cp-new2', () => f.pw2, (v) => (f.pw2 = v), 'new-password');
+      async function save(e) {
+        e.preventDefault(); msg.value = '';
+        if (f.pw.length < 8) { msg.value = 'รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัว'; return; }
+        if (f.pw !== f.pw2) { msg.value = 'รหัสผ่านใหม่สองช่องไม่ตรงกัน'; return; }
+        busy.value = true;
+        try { await Api.changePassword(f.old, f.pw); Object.assign(f, { old: '', pw: '', pw2: '' }); openForm.value = false; toast('เปลี่ยนรหัสผ่านแล้ว เครื่องอื่นที่เข้าไว้จะต้องเข้าสู่ระบบใหม่'); }
+        catch (err) { msg.value = errText(err); }
+        busy.value = false;
+      }
+      return () => html`<div class="panel"><div class="sec"><span class="dot">${Icon('user')}</span><h2>รหัสผ่าน</h2></div>
+        ${openForm.value ? html`<form onSubmit=${save} style="display:grid;gap:10px">
+          <label><span>รหัสผ่านเดิม</span>${a()}</label><label><span>รหัสผ่านใหม่</span>${b()}</label><label><span>ยืนยันรหัสผ่านใหม่</span>${c()}</label>
+          ${msg.value ? html`<div class="err-text">${msg.value}</div>` : null}
+          <div class="row"><button class="main" disabled=${busy.value}>บันทึกรหัสผ่านใหม่</button><button type="button" onClick=${() => (openForm.value = false)}>ยกเลิก</button></div></form>`
+          : html`<button id="cp-open" onClick=${() => (openForm.value = true)}>เปลี่ยนรหัสผ่าน</button>`}</div>`;
     },
   };
 
@@ -628,6 +694,7 @@
       return () => html`<h1>โปรไฟล์และตั้งค่า</h1>
         <div class="panel"><div class="spread"><div><b>${store.me.full_name}</b><div class="muted">${store.me.username} · ${store.me.role_name}</div></div><button onClick=${logout}>ออกจากระบบ</button></div>
           <div class="muted">สิทธิ์: ${store.me.permissions.join(', ')}</div></div>
+        <${ChangePassword} />
         <div class="panel"><div class="sec"><span class="dot">${Icon('cloud')}</span><h2>ทำงานตอนไม่มีอินเทอร์เน็ต</h2></div>
           <div class="muted">รับเข้า ขาย/เบิก โอนย้าย และยอดตรวจนับ ที่บันทึกตอนออฟไลน์ จะเก็บไว้ในเครื่องแล้วส่งให้เองเมื่อกลับมาออนไลน์ ไม่ส่งซ้ำ</div>
           <label class="row" style="color:var(--ink)"><input id="sim-offline" type="checkbox" style="width:22px;min-height:22px" checked=${net.offline && Api.simulatedOffline()}

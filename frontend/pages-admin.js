@@ -1,6 +1,6 @@
 /* Phase 3-4 screens: reports, KPIs, product import, users and roles, LINE settings, and the in-app manual. */
 (function () {
-  const { Vue, html, Api, store, can, toast, errText, go, num, money, today, page, SecHead, Gauge } = window.WH;
+  const { Vue, html, Api, store, can, toast, errText, go, num, money, today, timeTh, page, SecHead, Gauge } = window.WH;
   const { reactive, ref, computed, onMounted } = Vue;
   const demo = Api.mode === 'demo';
 
@@ -160,8 +160,14 @@
   // ---------- users & roles ----------
   const Users = {
     setup() {
-      const users = ref([]), roles = ref([]), perms = ref([]), tab = ref('users'), editU = ref(null), editR = ref(null), msg = ref('');
-      async function load() { try { [users.value, roles.value, perms.value] = await Promise.all([Api.get('/users'), Api.get('/roles'), Api.get('/permissions')]); } catch (e) { msg.value = errText(e); } }
+      const users = ref([]), roles = ref([]), perms = ref([]), reqs = ref([]), signup = ref(true), tab = ref('users'), editU = ref(null), editR = ref(null), msg = ref('');
+      const pick = reactive({});   // request id -> { role_id, warehouse_ids }
+      async function load() { try { [users.value, roles.value, perms.value, reqs.value, signup.value] = await Promise.all([Api.get('/users'), Api.get('/roles'), Api.get('/permissions'), Api.get('/account-requests'), Api.get('/settings/signup').then((x) => x.open)]); if (reqs.value.length && tab.value === 'users' && !load.seen) { tab.value = 'requests'; } load.seen = true; } catch (e) { msg.value = errText(e); } }
+      const pickOf = (q) => pick[q.id] || (pick[q.id] = reactive({ role_id: (roles.value.find((r) => r.code === 'staff') || roles.value[0] || {}).id, warehouse_ids: [] }));
+      async function approve(q) { msg.value = ''; const p = pickOf(q); try { await Api.post(`/account-requests/${q.id}/approve`, { role_id: +p.role_id, warehouse_ids: p.warehouse_ids }); toast(`อนุมัติ ${q.full_name} แล้ว`); load(); } catch (e) { msg.value = errText(e); } }
+      async function reject(q) { msg.value = ''; try { await Api.post(`/account-requests/${q.id}/reject`); toast('ปฏิเสธคำขอแล้ว'); load(); } catch (e) { msg.value = errText(e); } }
+      async function setSignup(v) { try { signup.value = (await Api.put('/settings/signup', { open: v })).open; toast(v ? 'เปิดรับคำขอเปิดบัญชีแล้ว' : 'ปิดรับคำขอเปิดบัญชีแล้ว'); } catch (e) { msg.value = errText(e); } }
+      const permNames = (rid) => { const r = roles.value.find((x) => x.id === +rid); return r ? r.permissions.map((c) => (perms.value.find((p) => p.code === c) || {}).name || c).join(', ') : ''; };
       onMounted(load);
       async function saveUser(e) {
         e.preventDefault(); msg.value = '';
@@ -184,9 +190,21 @@
       return () => html`
         <h1>ผู้ใช้และสิทธิ์</h1>
         <div class="row seg-tabs"><button class=${tab.value === 'users' ? 'dark sm' : 'sm'} onClick=${() => (tab.value = 'users')}>ผู้ใช้ (${users.value.length})</button>
+          <button class=${tab.value === 'requests' ? 'dark sm' : 'sm'} id="tab-requests" onClick=${() => (tab.value = 'requests')}>คำขอเปิดบัญชี${reqs.value.length ? ` (${reqs.value.length})` : ''}</button>
           <button class=${tab.value === 'roles' ? 'dark sm' : 'sm'} onClick=${() => (tab.value = 'roles')}>บทบาทและสิทธิ์ (${roles.value.length})</button></div>
         ${msg.value ? html`<div class="panel err-text">${msg.value}</div>` : null}
-        ${tab.value === 'users' ? html`
+        ${tab.value === 'requests' ? html`
+          <div class="panel"><label class="row" style="color:var(--ink)"><input id="signup-open" type="checkbox" style="width:22px;min-height:22px" checked=${signup.value} onChange=${(e) => setSignup(e.target.checked)} /> ให้พนักงานขอเปิดบัญชีเองจากหน้าเข้าสู่ระบบ</label>
+            <div class="muted">คำขอจะยังเข้าใช้ไม่ได้ จนกว่าคุณจะอนุมัติและเลือกบทบาทกับคลังให้</div></div>
+          ${!reqs.value.length ? html`<div class="panel muted">ยังไม่มีคำขอที่รออนุมัติ</div>` : null}
+          ${reqs.value.map((q) => { const p = pickOf(q); return html`<div class="panel req-card">
+            <div class="spread"><div><b>${q.full_name}</b><div class="muted">${q.username} · ขอเมื่อ ${timeTh(q.created_at)}</div>${q.note ? html`<div>${q.note}</div>` : null}</div></div>
+            <label><span>บทบาท</span><select id=${'rq-role-' + q.id} value=${p.role_id} onChange=${(e) => (p.role_id = +e.target.value)}>${roles.value.map((r) => html`<option value=${r.id}>${r.name}</option>`)}</select></label>
+            <div class="muted">สิทธิ์ของบทบาทนี้: ${permNames(p.role_id) || '-'}</div>
+            <div><b>คลังที่ใช้ได้</b> <small class="muted">ไม่เลือกเลย = ใช้ได้ทุกคลัง</small></div>
+            <div class="row">${store.warehouses.map((w) => html`<label class="chip"><input type="checkbox" checked=${p.warehouse_ids.includes(w.id)} onChange=${() => toggle(p.warehouse_ids, w.id)} />${w.name}</label>`)}</div>
+            <div class="row"><button class="main" id=${'rq-ok-' + q.id} onClick=${() => approve(q)}>อนุมัติ</button><button id=${'rq-no-' + q.id} onClick=${() => reject(q)}>ปฏิเสธ</button></div></div>`; })}`
+        : tab.value === 'users' ? html`
           ${editU.value ? html`<form class="panel" onSubmit=${saveUser}><h2>${editU.value.id ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้'}</h2><div class="grid2">
               ${editU.value.id ? html`<label><span>ชื่อผู้ใช้</span><input disabled value=${editU.value.username} /></label>` : field(editU.value, 'username', 'ชื่อผู้ใช้ (a-z 0-9)', 'us-name', { required: true, autocapitalize: 'none' })}
               ${field(editU.value, 'full_name', 'ชื่อ-นามสกุล', 'us-full', { required: true })}

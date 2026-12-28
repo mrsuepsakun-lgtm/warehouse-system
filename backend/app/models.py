@@ -414,6 +414,19 @@ class SOLine(Base):
 
 
 # ---------- phase 4: settings and safe retries ----------
+class AccountRequest(Stamp, Base):
+    """Someone asked for an account from the sign-in page. An admin approves it (choosing the role and
+    warehouses) or rejects it. The user row is only created on approval."""
+    __tablename__ = "account_requests"
+    username: Mapped[str] = mapped_column(String(50), index=True)
+    full_name: Mapped[str] = mapped_column(String(100))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    note: Mapped[str | None] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(20), default="pending")   # pending, approved, rejected
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)

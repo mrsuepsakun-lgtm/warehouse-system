@@ -280,6 +280,10 @@
   const routes = [
     ['POST', /^\/auth\/login$/, (m, b) => {
       const u = S.users.find((x) => x.username === String(b.username || '').toLowerCase());
+      if (!u) {
+        const req = (S.requests || []).find((x) => x.username === String(b.username || '').toLowerCase() && x.status === 'pending');
+        if (req && req.password === b.password) fail(403, 'PENDING', 'บัญชีนี้รอผู้ดูแลระบบอนุมัติ ลองเข้าอีกครั้งหลังได้รับอนุมัติ');
+      }
       if (!u || b.password !== (u.password || 'demo1234') || u.is_active === false) fail(401, 'BAD_LOGIN', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
       audit(u.username, 'login', 'user', u.id); save();
       return { access_token: `demo-${u.username}`, refresh_token: `demo-${u.username}`, token_type: 'bearer' };
@@ -457,8 +461,8 @@
     for (const [verb, re, fn] of routes) {
       const m = url.pathname.match(re);
       if (verb === method && m) {
-        const isLogin = re.source.includes('login');
-        const u = isLogin ? null : userFromToken(token);
+        const isPublic = /login|signup-open|register/.test(re.source);
+        const u = isPublic ? null : userFromToken(token);
         return JSON.parse(JSON.stringify(fn(m, body || {}, u, url.searchParams, headers || {})));
       }
     }

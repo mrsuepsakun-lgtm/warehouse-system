@@ -207,5 +207,6 @@
     download, upload, saveBlob, imageUrl, uploadImage,
     async login(username, password) { const t = await raw('POST', '/auth/login', { username, password }); store.set('wh-user', String(username).trim().toLowerCase()); setTokens(t); flush(); return t; },
     logout() { setTokens(null); },
+    async changePassword(oldPw, newPw) { const t = await call('POST', '/auth/change-password', { old_password: oldPw, new_password: newPw }); setTokens(t); return t; },
   };
 })();

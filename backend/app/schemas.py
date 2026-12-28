@@ -384,3 +384,20 @@ class RoleUpdate(BaseModel):
 class LineSettingsIn(BaseModel):
     line_token: str | None = None
     line_to: str | None = None
+
+
+class RegisterIn(BaseModel):
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    full_name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=8, max_length=128)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class ApproveIn(BaseModel):
+    role_id: int
+    warehouse_ids: list[int] = []
+
+
+class PasswordChangeIn(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=8, max_length=128)

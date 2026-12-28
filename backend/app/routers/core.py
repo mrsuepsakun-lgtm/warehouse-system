@@ -34,6 +34,11 @@ def login(body: schemas.LoginIn, request: Request, db: Session = Depends(get_db)
     user = db.scalar(select(User).where(User.username == key))
     if not user or not user.is_active or not security.verify_password(body.password, user.password_hash):
         _failed[key] = recent + [time.time()]
+        if not user:
+            from .accounts import pending_request
+            req = pending_request(db, key)
+            if req and security.verify_password(body.password, req.password_hash):
+                err(403, "PENDING", "บัญชีนี้รอผู้ดูแลระบบอนุมัติ ลองเข้าอีกครั้งหลังได้รับอนุมัติ")
         err(401, "BAD_LOGIN", "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
     _failed.pop(key, None)
     audit(db, user.id, "login", "user", user.id, ip=request.client.host if request.client else None)

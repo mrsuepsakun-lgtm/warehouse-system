@@ -836,6 +836,49 @@
       audit(u.username, 'update', 'user', x.id, { username: x.username });
       return userOut(x);
     })],
+    // ---------- asking for an account, approval, own password ----------
+    ['GET', /^\/auth\/signup-open$/, () => ({ open: S().settings.signup_open !== false })],
+    ['POST', /^\/auth\/register$/, (m, b) => transact(() => {
+      if (S().settings.signup_open === false) fail(403, 'SIGNUP_CLOSED', 'ระบบปิดรับคำขอเปิดบัญชี ติดต่อผู้ดูแลระบบ');
+      const username = String(b.username || '').trim().toLowerCase();
+      if (!/^[a-z0-9_.-]{3,50}$/.test(username)) fail(422, 'INVALID', 'ชื่อผู้ใช้ใช้ a-z 0-9 _ . - อย่างน้อย 3 ตัว');
+      if (!String(b.full_name || '').trim()) fail(422, 'INVALID', 'ต้องมีชื่อ-นามสกุล');
+      if (String(b.password || '').length < 8) fail(422, 'INVALID', 'รหัสผ่านอย่างน้อย 8 ตัว');
+      const reqs = S().requests || (S().requests = []);
+      if (S().users.find((x) => x.username === username) || reqs.find((x) => x.username === username && x.status === 'pending')) fail(409, 'DUPLICATE_USER', 'ชื่อผู้ใช้นี้มีอยู่แล้ว หรือมีคำขอรออนุมัติอยู่');
+      const r = { id: nextId('requests'), username, full_name: String(b.full_name).trim(), password: b.password, note: String(b.note || '').trim() || null, status: 'pending', created_at: nowIso() };
+      reqs.push(r); audit(username, 'request', 'account', r.id, { username });
+      return { ok: true, message: 'ส่งคำขอแล้ว รอผู้ดูแลระบบอนุมัติและกำหนดสิทธิ์' };
+    })],
+    ['GET', /^\/account-requests$/, (m, b, u) => { need(u, 'admin.users');
+      return (S().requests || []).filter((r) => r.status === 'pending').map(({ password, ...r }) => r); }],
+    ['POST', /^\/account-requests\/(\d+)\/approve$/, (m, b, u) => transact(() => {
+      need(u, 'admin.users');
+      const r = (S().requests || []).find((x) => x.id === pathId(m)) || fail(404, 'NOT_FOUND', 'ไม่พบคำขอ');
+      if (r.status !== 'pending') fail(409, 'ALREADY_DONE', 'คำขอนี้ดำเนินการไปแล้ว');
+      const role = S().roles.find((y) => y.id === b.role_id) || fail(404, 'NOT_FOUND', 'ไม่พบบทบาท');
+      if (S().users.find((x) => x.username === r.username)) fail(409, 'DUPLICATE_USER', 'ชื่อผู้ใช้นี้มีอยู่แล้ว');
+      const x = { id: nextId('users'), username: r.username, full_name: r.full_name, role: role.code, password: r.password, is_active: true, warehouse_ids: (b.warehouse_ids || []).map(Number), created_at: nowIso() };
+      S().users.push(x); r.status = 'approved'; audit(u.username, 'approve', 'account', r.id, { username: r.username, role: role.code });
+      return { ok: true, user_id: x.id };
+    })],
+    ['POST', /^\/account-requests\/(\d+)\/reject$/, (m, b, u) => transact(() => {
+      need(u, 'admin.users');
+      const r = (S().requests || []).find((x) => x.id === pathId(m)) || fail(404, 'NOT_FOUND', 'ไม่พบคำขอ');
+      if (r.status !== 'pending') fail(409, 'ALREADY_DONE', 'คำขอนี้ดำเนินการไปแล้ว');
+      r.status = 'rejected'; audit(u.username, 'reject', 'account', r.id, { username: r.username });
+      return { ok: true };
+    })],
+    ['GET', /^\/settings\/signup$/, (m, b, u) => { need(u, 'admin.users'); return { open: S().settings.signup_open !== false }; }],
+    ['PUT', /^\/settings\/signup$/, (m, b, u) => transact(() => { need(u, 'admin.users'); S().settings.signup_open = !!b.open; return { open: !!b.open }; })],
+    ['POST', /^\/auth\/change-password$/, (m, b, u) => transact(() => {
+      const x = S().users.find((y) => y.id === u.id);
+      if ((x.password || 'demo1234') !== b.old_password) fail(400, 'BAD_PASSWORD', 'รหัสผ่านเดิมไม่ถูกต้อง');
+      if (String(b.new_password || '').length < 8) fail(422, 'INVALID', 'รหัสผ่านใหม่อย่างน้อย 8 ตัว');
+      if (b.new_password === b.old_password) fail(400, 'SAME_PASSWORD', 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสเดิม');
+      x.password = b.new_password; audit(u.username, 'change_password', 'user', x.id);
+      return { access_token: `demo-${x.username}`, refresh_token: `demo-${x.username}`, token_type: 'bearer' };
+    })],
     ['GET', /^\/permissions$/, (m, b, u) => { need(u, 'admin.users'); return Object.entries(C.PERM_NAMES).map(([code, name]) => ({ code, name })); }],
     ['GET', /^\/roles$/, () => S().roles.map(roleOut)],
     ['POST', /^\/roles$/, (m, b, u) => transact(() => {

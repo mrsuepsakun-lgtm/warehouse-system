@@ -10,13 +10,13 @@ from fastapi.staticfiles import StaticFiles
 
 from .db import Base, SessionLocal, engine
 from . import notify  # noqa: F401  (registers the LINE alert hook)
-from .routers import admin, assistant, core, documents, images, ops, reports, trade
+from .routers import accounts, admin, assistant, core, documents, images, ops, reports, trade
 from .stock_engine import scan_expiry
 
 app = FastAPI(title="Warehouse API", version="1.0.0")
 app.include_router(core.router, prefix="/api/v1")
 app.include_router(documents.router, prefix="/api/v1")
-for r in (ops, trade, reports, admin, images, assistant):
+for r in (ops, trade, reports, admin, images, assistant, accounts):
     app.include_router(r.router, prefix="/api/v1")
 
 
