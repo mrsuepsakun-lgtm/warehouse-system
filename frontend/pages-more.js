@@ -51,7 +51,7 @@
     setup() {
       return () => (ps.open ? html`<div class="print-layer" role="dialog" aria-label="ตัวอย่างก่อนพิมพ์">
         <div class="print-bar no-print"><b>ตัวอย่างก่อนพิมพ์</b><span class="row"><button class="main" id="print-go" onClick=${doPrint}>พิมพ์ / บันทึก PDF</button><button id="print-close" onClick=${closeSheet}>ปิด</button></span></div>
-        <div class="sheet" innerHTML=${ps.kind === 'doc' ? docHtml(ps.data) : labelsHtml(ps.data, ps.opt)}></div></div>` : null);
+        <div class="print-sheet" innerHTML=${ps.kind === 'doc' ? docHtml(ps.data) : labelsHtml(ps.data, ps.opt)}></div></div>` : null);
     },
   };
   const host = document.createElement('div'); host.id = 'print-root'; document.body.appendChild(host);
