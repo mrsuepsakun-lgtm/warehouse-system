@@ -78,9 +78,9 @@ def add_category(body: schemas.CategoryIn, db: Session = Depends(get_db),
     return c
 
 
-def product_out(p: Product, db: Session, user: User) -> schemas.ProductOut:
+def product_out(p: Product, db: Session, user: User, on_hand: Decimal | None = None) -> schemas.ProductOut:
     out = schemas.ProductOut.model_validate(p)
-    out.on_hand = product_total(db, p.id)
+    out.on_hand = product_total(db, p.id) if on_hand is None else Decimal(on_hand)
     if "cost.view" not in user.permission_codes:
         out.cost_price = None
     return out
@@ -95,7 +95,11 @@ def list_products(q: str = "", active: bool = True, low: bool = False, page: int
         like = f"%{q}%"
         stmt = stmt.where(or_(Product.name.ilike(like), Product.sku.ilike(like),
                               Product.id.in_(select(ProductBarcode.product_id).where(ProductBarcode.barcode == q))))
-    rows = [product_out(p, db, user) for p in db.scalars(stmt.order_by(Product.sku))]
+    products = db.scalars(stmt.order_by(Product.sku)).all()
+    totals = dict(db.execute(select(StockBalance.product_id, func.coalesce(func.sum(StockBalance.qty), 0))
+                             .where(StockBalance.product_id.in_([p.id for p in products]))
+                             .group_by(StockBalance.product_id)).all()) if products else {}
+    rows = [product_out(p, db, user, totals.get(p.id, 0)) for p in products]   # one query for all totals
     if low:
         rows = [r for r in rows if r.reorder_point > 0 and r.on_hand <= r.reorder_point]
     return rows[(page - 1) * size: page * size]
