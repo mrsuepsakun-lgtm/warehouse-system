@@ -23,6 +23,7 @@ class ChatMsg(BaseModel):
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     history: list[ChatMsg] = Field(default_factory=list, max_length=20)
+    lang: str = Field(default="th", max_length=5)
 
 
 @router.post("/assistant/chat")
@@ -34,7 +35,7 @@ def chat(body: ChatIn, db: Session = Depends(get_db), user: User = Depends(secur
     note = None
     if cfg["enabled"] and cfg["api_key"]:
         try:
-            reply = assistant.ai_answer(cfg, [m.model_dump() for m in body.history], body.message, facts)
+            reply = assistant.ai_answer(cfg, [m.model_dump() for m in body.history], body.message, facts, lang=body.lang)
             if reply:
                 return {"reply": reply, "mode": "ai", "model": cfg["model"], "topics": facts.topics,
                         "links": [{"label": a, "route": b} for a, b in facts.links]}

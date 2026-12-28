@@ -211,3 +211,19 @@ def test_gemini_uses_native_endpoint_with_retry_and_fallback(monkeypatch):
         raise AssertionError("no error")
     except assistant.AIError as e:
         assert "ชั่วคราว" in str(e)
+
+
+def test_ai_answers_in_english_when_asked(client, monkeypatch):
+    admin = login(client, "admin")
+    client.put(f"{API}/settings/ai", headers=admin, json={"provider": "gemini", "api_key": "AIza-test-key-1234567890", "enabled": True})
+    seen = {}
+
+    def fake(cfg, messages, timeout=40):
+        seen["messages"] = messages
+        return "Drinking water: 106 packs left."
+    monkeypatch.setattr(assistant, "call_model", fake)
+    r = client.post(f"{API}/assistant/chat", headers=admin, json={"message": "How much BEV-001 is left?", "lang": "en"})
+    assert r.status_code == 200 and r.json()["reply"].startswith("Drinking water")
+    assert "ภาษาอังกฤษ" in seen["messages"][0]["content"]
+    client.post(f"{API}/assistant/chat", headers=admin, json={"message": "BEV-001 เหลือเท่าไร"})
+    assert "ภาษาอังกฤษ" not in seen["messages"][0]["content"]

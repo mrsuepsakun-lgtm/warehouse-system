@@ -6,13 +6,14 @@
   const Api = window.Api;
 
   // ---------- helpers ----------
-  const nf = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 3 });
-  const mf = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const LOC = window.WH_LOCALE || 'th-TH';
+  const nf = new Intl.NumberFormat(LOC, { maximumFractionDigits: 3 });
+  const mf = new Intl.NumberFormat(LOC, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const num = (x) => nf.format(Number(x || 0));
   const money = (x) => (x == null ? '-' : '฿' + mf.format(Number(x)));
   const pad = (n) => String(n).padStart(2, '0');
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-  const dateTh = (s) => { if (!s) return '-'; const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
+  const dateTh = (s) => { if (!s) return '-'; const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(LOC, { day: 'numeric', month: 'short', year: '2-digit' }); };
   const timeTh = (s) => (s ? `${dateTh(s)} ${s.slice(11, 16)}` : '-');
   const daysLeft = (s) => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); const t = new Date(); return Math.round((new Date(y, m - 1, d) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 864e5); };
   const MOVE = { RECEIPT: 'รับเข้า', OPENING: 'ยอดยกมา', SALE: 'ขาย', ISSUE: 'เบิก', REVERSAL: 'ยกเลิก', TRANSFER_OUT: 'โอนออก', TRANSFER_IN: 'โอนเข้า',
@@ -226,6 +227,10 @@
   };
 
   // ---------- pages ----------
+  const LangBtn = (extra) => h('button', { type: 'button', class: 'lang-btn' + (extra ? ' ' + extra : ''), id: 'lang-btn', translate: 'no',
+    'aria-label': window.WH_LANG === 'en' ? 'เปลี่ยนเป็นภาษาไทย' : 'Switch to English', onClick: () => window.WH_setLang(window.WH_LANG === 'en' ? 'th' : 'en'),
+    innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg><span>' + (window.WH_LANG === 'en' ? 'ไทย' : 'EN') + '</span>' });
+
   const PwInput = (id, val, set, auto, ph) => {
     const show = ref(false);
     return () => html`<span class="pw-wrap"><input id=${id} type=${show.value ? 'text' : 'password'} autocomplete=${auto} placeholder=${ph || ''} value=${val()} onInput=${(e) => set(e.target.value)} />
@@ -263,7 +268,7 @@
       const toMode = (m) => { mode.value = m; msg.value = ''; done.value = ''; };
       function quick(u) { username.value = u; password.value = 'demo1234'; submit(); }
       return () => html`<div class="login"><div class="card">
-        <div class="brand" style="color:var(--ink)">${Logo()} ระบบคลังสินค้า</div>
+        <div class="brand spread" style="color:var(--ink)"><span class="row" style="gap:10px">${Logo()} ระบบคลังสินค้า</span>${LangBtn()}</div>
         ${mode.value === 'login' ? html`
         <h1>เข้าสู่ระบบ</h1>
         ${done.value ? html`<div class="ok-text">${done.value}</div>` : null}
@@ -322,7 +327,7 @@
 
   const CHART = ['#d7182a', '#1c2541', '#9aa0b2', '#f2848d', '#46557d', '#d5d8e1'];
   const greet = () => { const hr = new Date().getHours(); return hr < 12 ? 'สวัสดีตอนเช้า' : hr < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น'; };
-  const shortDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric' }); };
+  const shortDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(LOC, { weekday: 'short', day: 'numeric' }); };
   const SecHead = (icon, title, stats) => html`<div class="sec"><span class="dot">${Icon(icon)}</span><h2>${title}</h2>
     ${stats ? html`<div class="stats">${stats.map(([k, v]) => html`<span>${k}: <b>${v}</b></span>`)}</div>` : null}</div>`;
   const STEP_ICON = { products: 'search', receive: 'receive', issue: 'issue', alerts: 'bell' };
@@ -694,6 +699,7 @@
       return () => html`<h1>โปรไฟล์และตั้งค่า</h1>
         <div class="panel"><div class="spread"><div><b>${store.me.full_name}</b><div class="muted">${store.me.username} · ${store.me.role_name}</div></div><button onClick=${logout}>ออกจากระบบ</button></div>
           <div class="muted">สิทธิ์: ${store.me.permissions.join(', ')}</div></div>
+        <div class="panel"><div class="spread"><div><b>ภาษา / Language</b><div class="muted">${window.WH_LANG === 'en' ? 'English' : 'ไทย'}</div></div>${LangBtn()}</div></div>
         <${ChangePassword} />
         <div class="panel"><div class="sec"><span class="dot">${Icon('cloud')}</span><h2>ทำงานตอนไม่มีอินเทอร์เน็ต</h2></div>
           <div class="muted">รับเข้า ขาย/เบิก โอนย้าย และยอดตรวจนับ ที่บันทึกตอนออฟไลน์ จะเก็บไว้ในเครื่องแล้วส่งให้เองเมื่อกลับมาออนไลน์ ไม่ส่งซ้ำ</div>

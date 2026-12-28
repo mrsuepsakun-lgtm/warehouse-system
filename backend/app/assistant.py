@@ -467,9 +467,10 @@ def call_model(cfg: dict, messages: list[dict], timeout: float = 20) -> str:
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
-def ai_answer(cfg: dict, history: list[dict], question: str, f: Facts) -> str:
+def ai_answer(cfg: dict, history: list[dict], question: str, f: Facts, lang: str = "th") -> str:
     data = f.text() if f.sections else "(คำถามนี้ไม่ต้องใช้ข้อมูลในคลัง)"
-    msgs = [{"role": "system", "content": SYSTEM_PROMPT}]
+    prompt = SYSTEM_PROMPT + ("\n- ผู้ใช้เลือกภาษาอังกฤษ ให้ตอบเป็นภาษาอังกฤษทั้งหมด (ชื่อสินค้าคงไว้ตามข้อมูล)" if lang == "en" else "")
+    msgs = [{"role": "system", "content": prompt}]
     for m in history[-6:]:
         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
             msgs.append({"role": m["role"], "content": m["content"][:2000]})

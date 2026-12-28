@@ -24,7 +24,7 @@
         msgs.value = [...msgs.value, { role: 'user', content: message }];
         text.value = ''; busy.value = true; down();
         try {
-          const r = await Api.post('/assistant/chat', { message, history });
+          const r = await Api.post('/assistant/chat', { message, history, lang: window.WH_LANG || 'th' });
           msgs.value = [...msgs.value, { role: 'assistant', content: r.reply, mode: r.mode, model: r.model, note: r.note, links: r.links || [] }];
         } catch (e) {
           msgs.value = [...msgs.value, { role: 'assistant', content: e.status === 0 ? 'ตอนนี้ไม่มีอินเทอร์เน็ต ผู้ช่วยตอบไม่ได้ ลองใหม่เมื่อออนไลน์' : errText(e), error: true }];

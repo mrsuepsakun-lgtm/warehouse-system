@@ -294,3 +294,8 @@ td.n,th.n{text-align:end;white-space:nowrap}
 .pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:34px;padding:4px 10px;font-size:13px;font-weight:500;border:0;background:transparent;color:var(--muted)}
 .ok-text{color:#127a3a;background:#e8f6ee;border-radius:10px;padding:10px 12px;font-size:14px}
 .req-card{display:grid;gap:10px}
+/* language switch */
+.lang-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;font-size:14px}
+.lang-btn svg{width:18px;height:18px}
+.login .brand.spread{display:flex;justify-content:space-between;align-items:center}
+.login .brand .row svg{width:36px;height:36px}
