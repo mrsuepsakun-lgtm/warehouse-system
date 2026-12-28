@@ -1,5 +1,5 @@
 // Keeps the app shell available when Wi-Fi drops. API calls always go to the network.
-const C = 'wh-shell-v6';
+const C = 'wh-shell-v7';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'api.js', 'scanner.js', 'config.js', 'demo-engine.js', 'demo-engine-more.js', 'pages-ops.js', 'pages-trade.js', 'pages-admin.js', 'pages-chat.js', 'main.js',
   'vendor/vue.runtime.global.prod.js', 'vendor/htm.umd.js', 'vendor/zxing.min.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL))));

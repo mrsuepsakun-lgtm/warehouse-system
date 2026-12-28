@@ -441,7 +441,7 @@
       by_category: Object.values(byCat).sort((a, b) => b.qty - a.qty).map((r) => ({ name: r.name, qty: r2(r.qty), value: showValue ? r.value.toFixed(2) : null })),
       top_out: Object.entries(outs).map(([id, q]) => ({ name: name(Number(id)), qty: r2(q) })).sort((a, b) => b.qty - a.qty).slice(0, 5),
       healthy_pct: watched.length ? Math.round(1000 * healthy.length / watched.length) / 10 : 100,
-      recent_moves: S.moves.slice(-8).reverse().map((m) => ({ id: m.id, product: name(m.product_id), qty: m.qty, type: m.move_type, label: MOVE_LABEL[m.move_type] || m.move_type, at: m.moved_at })),
+      recent_moves: S.moves.slice().sort((a, b) => String(b.moved_at).localeCompare(String(a.moved_at)) || b.id - a.id).slice(0, 8).map((m) => ({ id: m.id, product: name(m.product_id), qty: m.qty, type: m.move_type, label: MOVE_LABEL[m.move_type] || m.move_type, at: m.moved_at })),
     };
   }
 

@@ -356,10 +356,10 @@
   const Products = {
     props: ['lowOnly', 'startAdd'],
     setup(props) {
-      const q = ref(store.q || ''), rows = ref([]), err = ref(''), adding = ref(!!props.startAdd && can('product.edit'));
+      const q = ref(store.q || ''), rows = ref([]), err = ref(''), loaded = ref(false), adding = ref(!!props.startAdd && can('product.edit'));
       store.q = ''; markStep('search');
       let t;
-      async function load() { try { rows.value = await Api.get(`/products?q=${encodeURIComponent(q.value)}${props.lowOnly ? '&low=true' : ''}`); err.value = ''; } catch (e) { err.value = errText(e); } }
+      async function load() { try { rows.value = await Api.get(`/products?q=${encodeURIComponent(q.value)}${props.lowOnly ? '&low=true' : ''}`); err.value = ''; } catch (e) { err.value = errText(e); } loaded.value = true; }
       watch(q, () => { clearTimeout(t); t = setTimeout(load, 200); });
       onMounted(load);
       return () => html`
@@ -373,7 +373,7 @@
             <${ProductImg} p=${p} />
             <span class="l"><b>${p.name}</b><small>${p.sku} · ${p.category ? p.category.name : 'ไม่มีหมวด'}${p.track_expiry ? ' · มีวันหมดอายุ' : ''}</small></span>
             <span class="r"><span class="qty">${num(p.on_hand)}</span> <small>${p.unit.name}</small><br/>${low ? html`<span class="badge">ใกล้หมด</span>` : html`<span class="badge ok">พอ</span>`}</span></button>`;
-        })}${!rows.value.length ? html`<div class="muted">ไม่พบสินค้า</div>` : null}</div>`;
+        })}${!rows.value.length ? html`<div class="muted">${loaded.value ? 'ไม่พบสินค้า' : 'กำลังโหลด…'}</div>` : null}</div>`;
     },
   };
 

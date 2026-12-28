@@ -291,7 +291,7 @@ def _charts(db: Session, products, totals, show_value: bool):
     watched = [p for p in products if Decimal(p.reorder_point or 0) > 0]
     healthy = [p for p in watched if Decimal(totals.get(p.id, 0) or 0) > Decimal(p.reorder_point)]
     healthy_pct = round(100 * len(healthy) / len(watched), 1) if watched else 100.0
-    recent = db.scalars(select(StockMovement).order_by(StockMovement.id.desc()).limit(8)).all()
+    recent = db.scalars(select(StockMovement).order_by(StockMovement.moved_at.desc(), StockMovement.id.desc()).limit(8)).all()
     return {
         "by_category": [{"name": r["name"], "qty": str(r["qty"]),
                          "value": str(r["value"].quantize(Decimal("0.01"))) if show_value else None}
