@@ -234,7 +234,7 @@
 
   const Login = {
     setup() {
-      const username = ref(''), password = ref(''), busy = ref(false), msg = ref(''), mode = ref('login'), open = ref(false), done = ref('');
+      const username = ref(''), password = ref(''), busy = ref(false), msg = ref(''), mode = ref('login'), open = ref(null), done = ref('');
       const reg = reactive({ username: '', full_name: '', password: '', password2: '', note: '' });
       const pwLogin = PwInput('login-pass', () => password.value, (v) => (password.value = v), 'current-password');
       const pwReg = PwInput('reg-pass', () => reg.password, (v) => (reg.password = v), 'new-password', 'อย่างน้อย 8 ตัว');
@@ -273,7 +273,7 @@
           ${msg.value ? html`<div class="err-text">${msg.value}</div>` : null}
           <button class="main" disabled=${busy.value}>${busy.value ? 'กำลังเข้า…' : 'เข้าสู่ระบบ'}</button>
         </form>
-        ${open.value ? html`<div class="center muted">ยังไม่มีบัญชี? <button type="button" class="link" id="to-register" onClick=${() => toMode('register')}>ขอเปิดบัญชีใหม่</button></div>`
+        ${open.value == null ? null : open.value ? html`<div class="center muted">ยังไม่มีบัญชี? <button type="button" class="link" id="to-register" onClick=${() => toMode('register')}>ขอเปิดบัญชีใหม่</button></div>`
           : html`<div class="center muted">ยังไม่มีบัญชี ให้ผู้ดูแลระบบสร้างให้ที่เมนูผู้ใช้และสิทธิ์</div>`}` : html`
         <h1>ขอเปิดบัญชีใหม่</h1>
         <div class="muted">ผู้ดูแลระบบจะอนุมัติและกำหนดบทบาทกับคลังที่ใช้ได้ก่อน จึงจะเข้าใช้ได้</div>
