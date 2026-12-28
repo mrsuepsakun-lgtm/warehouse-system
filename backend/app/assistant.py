@@ -362,24 +362,89 @@ class AIError(Exception):
     pass
 
 
-def call_model(cfg: dict, messages: list[dict], timeout: float = 40) -> str:
+GEMINI_HOST = "generativelanguage.googleapis.com"
+GEMINI_FALLBACK = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]   # tried in turn when the chosen model is busy or gone
+
+
+def _http_error(status: int, body: str) -> AIError:
+    if status == 429:
+        return AIError("โควตาฟรีของ AI เต็มชั่วคราว ลองใหม่อีกสักครู่")
+    if status in (401, 403):
+        return AIError("คีย์ AI ไม่ถูกต้องหรือหมดสิทธิ์ ให้ผู้ดูแลตรวจที่หน้าตั้งค่า")
+    if status in (500, 502, 503, 504):
+        return AIError(f"ผู้ให้บริการ AI มีคนใช้มากหรือขัดข้องชั่วคราว (รหัส {status}) ลองใหม่อีกสักครู่")
+    detail = ""
+    try:
+        import json as _json
+        err = _json.loads(body).get("error") or {}
+        if isinstance(err, list):
+            err = err[0] if err else {}
+        detail = str(err.get("message") or err.get("status") or "")[:160]
+    except Exception:
+        pass
+    return AIError(f"AI ตอบกลับผิดพลาด (รหัส {status})" + (f": {detail}" if detail else ""))
+
+
+def _post(url: str, headers: dict, payload: dict, timeout: float):
     import httpx
     try:
-        r = httpx.post(f"{cfg['base_url']}/chat/completions", timeout=timeout,
-                       headers={"Authorization": f"Bearer {cfg['api_key']}", "Content-Type": "application/json"},
-                       json={"model": cfg["model"], "messages": messages, "temperature": 0.2, "max_tokens": 900})
+        return httpx.post(url, timeout=timeout, headers=headers, json=payload)
     except httpx.HTTPError as e:
         raise AIError(f"ติดต่อ AI ไม่ได้ ({type(e).__name__})") from e
-    if r.status_code == 429:
-        raise AIError("โควตาฟรีของ AI เต็มชั่วคราว ลองใหม่อีกสักครู่")
-    if r.status_code in (401, 403):
-        raise AIError("คีย์ AI ไม่ถูกต้องหรือหมดสิทธิ์ ให้ผู้ดูแลตรวจที่หน้าตั้งค่า")
-    if r.status_code >= 400:
-        raise AIError(f"AI ตอบกลับผิดพลาด (รหัส {r.status_code})")
-    try:
-        text = r.json()["choices"][0]["message"]["content"] or ""
-    except (ValueError, KeyError, IndexError, TypeError) as e:
-        raise AIError("อ่านคำตอบจาก AI ไม่ได้") from e
+
+
+def _call_gemini(cfg: dict, messages: list[dict], timeout: float) -> str:
+    """Gemini's own endpoint. New AI Studio keys (AQ.…) are refused by its OpenAI-compatible endpoint,
+    while x-goog-api-key on the native endpoint accepts both AQ.… and AIza… keys."""
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+                for m in messages if m["role"] in ("user", "assistant")]
+    payload = {"contents": contents, "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}}
+    if system:
+        payload["systemInstruction"] = {"parts": [{"text": system}]}
+    headers = {"x-goog-api-key": cfg["api_key"] or "", "Content-Type": "application/json"}
+    models = []
+    for m in [cfg["model"], *GEMINI_FALLBACK]:
+        m = (m or "").strip().removeprefix("models/")
+        if m and m not in models:
+            models.append(m)
+    last = AIError("AI ไม่ตอบ")
+    for i, model in enumerate(models):
+        for attempt in range(2):
+            r = _post(f"https://{GEMINI_HOST}/v1beta/models/{model}:generateContent", headers, payload, timeout)
+            if r.status_code in (500, 502, 503, 504) and attempt == 0:
+                time.sleep(1.5)
+                continue
+            break
+        if r.status_code in (404, 500, 502, 503, 504) and i < len(models) - 1:
+            last = _http_error(r.status_code, r.text)
+            continue                      # busy or unknown model: try the next free model
+        if r.status_code >= 400:
+            raise _http_error(r.status_code, r.text)
+        try:
+            cand = r.json()["candidates"][0]
+            text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought"))
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise AIError("อ่านคำตอบจาก AI ไม่ได้") from e
+        if not text.strip():
+            raise AIError("AI ไม่ส่งคำตอบกลับมา (อาจถูกตัวกรองของผู้ให้บริการ) ลองถามใหม่อีกแบบ")
+        return text
+    raise last
+
+
+def call_model(cfg: dict, messages: list[dict], timeout: float = 40) -> str:
+    if cfg.get("provider") == "gemini" or GEMINI_HOST in (cfg.get("base_url") or ""):
+        text = _call_gemini(cfg, messages, timeout)
+    else:
+        r = _post(f"{cfg['base_url']}/chat/completions",
+                  {"Authorization": f"Bearer {cfg['api_key']}", "Content-Type": "application/json"},
+                  {"model": cfg["model"], "messages": messages, "temperature": 0.2, "max_tokens": 900}, timeout)
+        if r.status_code >= 400:
+            raise _http_error(r.status_code, r.text)
+        try:
+            text = r.json()["choices"][0]["message"]["content"] or ""
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise AIError("อ่านคำตอบจาก AI ไม่ได้") from e
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 

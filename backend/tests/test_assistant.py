@@ -120,6 +120,7 @@ def test_call_model_http_errors(monkeypatch):
     class R:
         def __init__(self, code, body=None):
             self.status_code, self._b = code, body
+            self.text = ""
 
         def json(self):
             return self._b
@@ -140,3 +141,49 @@ def test_call_model_http_errors(monkeypatch):
     assert assistant.call_model(cfg, [{"role": "user", "content": "hi"}]) == "สวัสดี"
     assert sent["url"] == "https://x.test/v1/chat/completions" and sent["headers"]["Authorization"] == "Bearer k"
     assert sent["json"]["model"] == "m"
+
+
+def test_gemini_uses_native_endpoint_with_retry_and_fallback(monkeypatch):
+    import httpx
+    monkeypatch.setattr(assistant.time, "sleep", lambda s: None)
+
+    class R:
+        def __init__(self, code, body=None, text=""):
+            self.status_code, self._b, self.text = code, body, text
+
+        def json(self):
+            return self._b
+    calls = []
+
+    def post(url, **k):
+        calls.append((url, k["headers"], k["json"]))
+        if "gemini-flash-latest" in url:
+            return R(503, {}, '{"error":{"status":"UNAVAILABLE"}}')
+        return R(200, {"candidates": [{"content": {"parts": [{"text": "คิด", "thought": True}, {"text": "พร้อมใช้งาน"}]}}]})
+    monkeypatch.setattr(httpx, "post", post)
+    cfg = {"provider": "gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+           "api_key": "AQ.test-key", "model": "gemini-flash-latest"}
+    out = assistant.call_model(cfg, [{"role": "system", "content": "กฎ"}, {"role": "user", "content": "ทดสอบ"},
+                                     {"role": "assistant", "content": "ครับ"}, {"role": "user", "content": "อีกที"}])
+    assert out == "พร้อมใช้งาน"
+    urls = [c[0] for c in calls]
+    assert urls[0].endswith("/v1beta/models/gemini-flash-latest:generateContent") and urls[1] == urls[0]   # one retry
+    assert urls[2].endswith("/models/gemini-2.5-flash:generateContent")                                   # then fallback
+    url, headers, body = calls[0]
+    assert headers["x-goog-api-key"] == "AQ.test-key" and "Authorization" not in headers
+    assert body["systemInstruction"]["parts"][0]["text"] == "กฎ"
+    assert [c["role"] for c in body["contents"]] == ["user", "model", "user"]
+
+    monkeypatch.setattr(httpx, "post", lambda url, **k: R(400, {}, '{"error":{"message":"API key not valid"}}'))
+    try:
+        assistant.call_model(cfg, [{"role": "user", "content": "x"}])
+        raise AssertionError("no error")
+    except assistant.AIError as e:
+        assert "400" in str(e) and "API key not valid" in str(e)
+
+    monkeypatch.setattr(httpx, "post", lambda url, **k: R(503, {}, ""))
+    try:
+        assistant.call_model(cfg, [{"role": "user", "content": "x"}])
+        raise AssertionError("no error")
+    except assistant.AIError as e:
+        assert "ชั่วคราว" in str(e)

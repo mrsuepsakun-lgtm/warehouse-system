@@ -278,7 +278,8 @@ td.n,th.n{text-align:end;white-space:nowrap}
 .bubble.err{border-color:var(--red);color:var(--red)}
 .btext{white-space:pre-wrap;overflow-wrap:anywhere}
 .bmeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
-.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.chips>.chip{flex:0 0 auto;width:auto;max-width:none}
 .chip{min-height:34px;padding:5px 12px;border-radius:999px;font-weight:500;white-space:nowrap;font-size:14px}
 .chat-input{display:flex;gap:8px;align-items:flex-end}
 .chat-input textarea{flex:1;min-height:48px;max-height:160px;resize:vertical}
