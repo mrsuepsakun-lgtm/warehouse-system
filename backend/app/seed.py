@@ -1,0 +1,170 @@
+"""Create roles, permissions, demo users and sample data.
+
+Run:  python -m app.seed            (sample data)
+      python -m app.seed --minimal  (roles + admin only)
+Demo passwords are printed once; change them before real use.
+"""
+import os
+import random
+import sys
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from .db import Base, SessionLocal, engine
+from .models import (Category, Customer, Location, Permission, Product, ProductBarcode, Role, StockMovement,
+                     Supplier, Unit, User, Warehouse)
+from .security import hash_password
+from .stock_engine import issue, receive
+
+PERMS = {
+    "stock.view": "ดูสินค้าและยอดคงเหลือ", "product.edit": "เพิ่ม/แก้สินค้าและราคา", "cost.view": "ดูราคาทุน",
+    "receipt.create": "สร้างใบรับเข้า", "receipt.confirm": "ยืนยันใบรับเข้า", "issue.create": "ขาย/เบิกออก",
+    "doc.cancel": "ยกเลิกเอกสารที่ยืนยันแล้ว", "transfer.create": "โอนย้ายสินค้า",
+    "count.enter": "บันทึกยอดตรวจนับ", "count.manage": "เปิด/ปิดรอบตรวจนับและปรับยอด",
+    "po.create": "สร้างใบสั่งซื้อ", "po.approve": "อนุมัติใบสั่งซื้อ", "partner.edit": "แก้ข้อมูลผู้ขายและลูกค้า",
+    "so.create": "สร้างใบสั่งขาย", "pick.run": "หยิบ แพ็ก และส่งของ", "report.view": "ดูรายงานและตัวชี้วัด",
+    "import.run": "นำเข้าสินค้าจากไฟล์", "admin.users": "จัดการผู้ใช้ สิทธิ์ และตั้งค่า", "audit.view": "ดู audit log",
+}
+ROLES = {
+    "owner": ("เจ้าของ/แอดมิน", list(PERMS)),
+    "manager": ("ผู้จัดการ", ["stock.view", "product.edit", "cost.view", "receipt.create", "receipt.confirm",
+                             "issue.create", "doc.cancel", "transfer.create", "count.enter", "count.manage",
+                             "po.create", "po.approve", "partner.edit", "so.create", "pick.run", "report.view",
+                             "import.run"]),
+    "staff": ("พนักงานคลัง", ["stock.view", "receipt.create", "receipt.confirm", "issue.create", "transfer.create",
+                              "count.enter", "pick.run"]),
+    "sales": ("พนักงานขาย", ["stock.view", "issue.create", "so.create"]),
+    "viewer": ("บัญชี/ดูอย่างเดียว", ["stock.view", "cost.view", "report.view", "audit.view"]),
+}
+DEMO_USERS = [("admin", "ผู้ดูแลระบบ", "owner"), ("manager", "สมชาย ใจดี", "manager"),
+              ("staff", "สมหญิง ขยัน", "staff"), ("sales", "มานะ ขายเก่ง", "sales"), ("viewer", "บัญชี ตรวจดี", "viewer")]
+
+SAMPLE = [  # sku, name, category, unit, cost, price, reorder, track_expiry
+    ("BEV-001", "น้ำดื่ม 600 มล. (แพ็ก 12)", "เครื่องดื่ม", "PK", 42, 55, 30, True),
+    ("BEV-002", "กาแฟกระป๋อง 180 มล.", "เครื่องดื่ม", "EA", 11, 15, 48, True),
+    ("FOO-001", "ข้าวหอมมะลิ 5 กก.", "อาหารแห้ง", "BAG", 165, 199, 20, True),
+    ("FOO-002", "บะหมี่กึ่งสำเร็จรูป (ลัง 30)", "อาหารแห้ง", "CS", 150, 180, 15, True),
+    ("FOO-003", "น้ำมันพืช 1 ลิตร", "อาหารแห้ง", "BTL", 48, 59, 24, True),
+    ("HOM-001", "ผงซักฟอก 2.5 กก.", "ของใช้ในบ้าน", "BAG", 120, 149, 10, False),
+    ("HOM-002", "กระดาษชำระ (แพ็ก 24)", "ของใช้ในบ้าน", "PK", 145, 179, 150, False),
+    ("HOM-003", "น้ำยาล้างจาน 500 มล.", "ของใช้ในบ้าน", "BTL", 28, 35, 24, False),
+    ("PER-001", "ยาสีฟัน 160 ก.", "ของใช้ส่วนตัว", "EA", 45, 59, 20, True),
+    ("PER-002", "สบู่ก้อน (แพ็ก 4)", "ของใช้ส่วนตัว", "PK", 52, 65, 15, False),
+    ("ELE-001", "ถ่าน AA (แพ็ก 4)", "อุปกรณ์", "PK", 60, 79, 120, False),
+    ("ELE-002", "หลอดไฟ LED 9W", "อุปกรณ์", "EA", 39, 55, 20, False),
+]
+SUPPLIERS = [("SUP-01", "บริษัท น้ำใส เบฟเวอเรจ จำกัด", "02-111-2233", 3),
+             ("SUP-02", "หจก. ข้าวทองค้าส่ง", "042-511-222", 5),
+             ("SUP-03", "บริษัท บ้านสะอาด จำกัด", "02-333-4455", 7),
+             ("SUP-04", "ร้านไฟฟ้าเจริญ", "043-222-333", 4)]
+CUSTOMERS = [("CUS-01", "ร้านป้าแดง มินิมาร์ท", "081-111-1111", "อ.เมือง จ.นครพนม"),
+             ("CUS-02", "หอพักสุขใจ", "082-222-2222", "อ.เมือง จ.ขอนแก่น"),
+             ("CUS-03", "ร้านกาแฟริมโขง", "083-333-3333", "อ.ท่าอุเทน จ.นครพนม")]
+UNITS = [("EA", "ชิ้น"), ("PK", "แพ็ก"), ("CS", "ลัง"), ("BAG", "ถุง"), ("BTL", "ขวด")]
+
+
+def base(db):
+    perms = {}
+    for code, name in PERMS.items():
+        p = db.scalar(select(Permission).where(Permission.code == code)) or Permission(code=code, name=name)
+        db.add(p)
+        perms[code] = p
+    roles = {}
+    for code, (name, codes) in ROLES.items():
+        r = db.scalar(select(Role).where(Role.code == code)) or Role(code=code, name=name)
+        r.permissions = [perms[c] for c in codes]
+        db.add(r)
+        roles[code] = r
+    for code, name in UNITS:
+        if not db.scalar(select(Unit).where(Unit.code == code)):
+            db.add(Unit(code=code, name=name))
+    db.flush()
+    return roles
+
+
+def users(db, roles, password: str, only_admin: bool = False):
+    for username, full, role in DEMO_USERS[:1] if only_admin else DEMO_USERS:
+        if not db.scalar(select(User).where(User.username == username)):
+            db.add(User(username=username, full_name=full, role=roles[role], password_hash=hash_password(password)))
+    db.flush()
+
+
+def sample(db, seed: int = 7):
+    rnd = random.Random(seed)
+    if db.scalar(select(Warehouse)):
+        return
+    wh = [Warehouse(code="BKK", name="คลังกรุงเทพ"), Warehouse(code="NKP", name="คลังนครพนม"),
+          Warehouse(code="KKN", name="คลังขอนแก่น")]
+    db.add_all(wh)
+    db.flush()
+    locs = {}
+    for w in wh:
+        locs[w.id] = []
+        for zone in "AB":
+            for rack in range(1, 4):
+                loc = Location(warehouse_id=w.id, code=f"{zone}-{rack:02d}-01", pick_sequence=len(locs[w.id]),
+                               zone=zone)
+                db.add(loc)
+                locs[w.id].append(loc)
+        db.add(Location(warehouse_id=w.id, code="PACK", name="จุดแพ็กของ", kind="staging", pick_sequence=999))
+    cats = {}
+    units = {u.code: u for u in db.scalars(select(Unit))}
+    db.flush()
+    today = date.today()
+    admin = db.scalar(select(User).where(User.username == "admin"))
+    sups = [Supplier(code=c, name=n, phone=ph, lead_days=ld) for c, n, ph, ld in SUPPLIERS]
+    db.add_all(sups)
+    db.add_all([Customer(code=c, name=n, phone=ph, address=a) for c, n, ph, a in CUSTOMERS])
+    db.flush()
+    sup_of = {"เครื่องดื่ม": 0, "อาหารแห้ง": 1, "ของใช้ในบ้าน": 2, "ของใช้ส่วนตัว": 2, "อุปกรณ์": 3}
+    for i, (sku, name, cat, unit, cost, price, rp, exp) in enumerate(SAMPLE):
+        if cat not in cats:
+            cats[cat] = Category(name=cat)
+            db.add(cats[cat])
+            db.flush()
+        p = Product(sku=sku, name=name, category_id=cats[cat].id, base_unit_id=units[unit].id, sale_price=price,
+                    reorder_point=rp, reorder_qty=rp * 3, track_lot=exp, track_expiry=exp,
+                    supplier_id=sups[sup_of[cat]].id,
+                    barcodes=[ProductBarcode(barcode=f"885{1000000000 + i * 7919:010d}")])
+        db.add(p)
+        db.flush()
+        for w in wh:
+            for n in range(2):
+                exp_date = today + timedelta(days=rnd.choice([12, 25, 60, 120, 240])) if exp else None
+                receive(db, product_id=p.id, location_id=rnd.choice(locs[w.id]).id, qty=Decimal(rnd.randint(10, 60)),
+                        unit_cost=Decimal(cost), lot_no=f"L{today:%y%m}{i:02d}{n}{w.code}" if exp else None,
+                        exp_date=exp_date, doc_type="OPEN", doc_id=0, user_id=admin.id, move_type="OPENING")
+            for _ in range(3):  # a few sales spread over the week, so the dashboard charts have history
+                try:
+                    issue(db, product_id=p.id, qty=Decimal(rnd.randint(2, 17)), warehouse_id=w.id, doc_type="OPEN",
+                          doc_id=0, user_id=admin.id, move_type="SALE")
+                except Exception:
+                    pass
+    db.flush()
+    now = datetime.now()
+    for m in db.scalars(select(StockMovement).where(StockMovement.doc_type == "OPEN").order_by(StockMovement.id)):
+        back = rnd.randint(5, 6) if m.qty > 0 else rnd.randint(0, 4)
+        m.moved_at = now - timedelta(days=back, hours=rnd.randint(0, 6))
+    db.flush()
+
+
+def main():
+    Base.metadata.create_all(engine)
+    # on a public server set DEMO_PASSWORD (or ADMIN_PASSWORD for --minimal); demo1234 is only for a laptop
+    minimal = "--minimal" in sys.argv
+    password = os.getenv("ADMIN_PASSWORD" if minimal else "DEMO_PASSWORD") or os.getenv("DEMO_PASSWORD") or "demo1234"
+    with SessionLocal() as db:
+        roles = base(db)
+        users(db, roles, password, only_admin=minimal)
+        if not minimal:
+            sample(db)
+        db.commit()
+    names = "admin" if minimal else ", ".join(u for u, _, _ in DEMO_USERS)
+    shown = password if password == "demo1234" else "(the password you set)"
+    print(f"Seeded. Users: {names} / password: {shown}")
+
+
+if __name__ == "__main__":
+    main()

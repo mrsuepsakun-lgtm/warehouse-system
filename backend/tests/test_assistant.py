@@ -1,0 +1,142 @@
+"""Chat assistant: local answers from data, AI mode with a fake model, fallback, permissions, settings."""
+from conftest import login
+
+from app import assistant
+
+API = "/api/v1"
+
+
+def ask(client, h, text, history=None):
+    return client.post(f"{API}/assistant/chat", headers=h, json={"message": text, "history": history or []})
+
+
+def setup_function():
+    assistant._recent.clear()
+
+
+def test_stock_question_names_product_and_qty(client):
+    h = login(client, "admin")
+    r = ask(client, h, "BEV-001 เหลือเท่าไร")
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["mode"] == "local" and "stock" in j["topics"]
+    assert "BEV-001" in j["reply"] and "รวม" in j["reply"]
+    assert any(l["route"] == "products" for l in j["links"])
+
+
+def test_low_stock_expiry_sales_orders_pos(client):
+    h = login(client, "admin")
+    for text, topic in (("ของใกล้หมดมีอะไรบ้าง", "low"), ("สินค้าใกล้หมดอายุ 60 วัน", "expiry"),
+                        ("ยอดขาย 7 วัน", "sales"), ("ใบสั่งขายค้างส่ง", "orders"), ("ใบสั่งซื้อค้างรับ", "pos"),
+                        ("สรุปภาพรวมวันนี้", "overview"), ("วิธีตรวจนับสต็อก", "howto")):
+        j = ask(client, h, text).json()
+        assert topic in j["topics"], (text, j["topics"])
+        assert j["reply"].strip()
+    j = ask(client, h, "ยอดขาย 7 วัน").json()
+    assert "7 วันล่าสุด" in j["reply"]
+    j = ask(client, h, "วิธีตรวจนับสต็อก").json()
+    assert "ตรวจนับ" in j["reply"]
+
+
+def test_cost_hidden_from_staff(client):
+    staff = login(client, "staff")
+    j = ask(client, staff, "BEV-001 เหลือเท่าไร").json()
+    assert "ทุนเฉลี่ย" not in j["reply"]
+    admin = login(client, "admin")
+    assert "ทุนเฉลี่ย" in ask(client, admin, "BEV-001 เหลือเท่าไร").json()["reply"]
+
+
+def test_needs_sign_in(client):
+    assert client.post(f"{API}/assistant/chat", json={"message": "สวัสดี"}).status_code == 401
+
+
+def test_ai_mode_uses_facts_and_keeps_read_only_prompt(client, monkeypatch):
+    admin = login(client, "admin")
+    assert client.put(f"{API}/settings/ai", headers=admin,
+                      json={"provider": "gemini", "api_key": "AIza-test-key-1234567890", "enabled": True}).status_code == 200
+    seen = {}
+
+    def fake(cfg, messages, timeout=40):
+        seen["cfg"], seen["messages"] = cfg, messages
+        return "<think>x</think>น้ำดื่มเหลือ 106 แพ็กครับ"
+    monkeypatch.setattr(assistant, "call_model", fake)
+    j = ask(client, admin, "BEV-001 เหลือเท่าไร", [{"role": "user", "content": "สวัสดี"}, {"role": "assistant", "content": "สวัสดีครับ"}]).json()
+    assert j["mode"] == "ai" and j["reply"] == "น้ำดื่มเหลือ 106 แพ็กครับ"
+    msgs = seen["messages"]
+    assert msgs[0]["role"] == "system" and "อ่านข้อมูลได้อย่างเดียว" in msgs[0]["content"]
+    assert "<data>" in msgs[-1]["content"] and "BEV-001" in msgs[-1]["content"]
+    assert [m["role"] for m in msgs[1:3]] == ["user", "assistant"]
+    assert seen["cfg"]["base_url"].startswith("https://generativelanguage.googleapis.com")
+
+
+def test_ai_failure_falls_back_to_local(client, monkeypatch):
+    admin = login(client, "admin")
+    client.put(f"{API}/settings/ai", headers=admin, json={"provider": "groq", "api_key": "gsk-test-key-1234567890", "enabled": True})
+
+    def boom(cfg, messages, timeout=40):
+        raise assistant.AIError("โควตาฟรีของ AI เต็มชั่วคราว ลองใหม่อีกสักครู่")
+    monkeypatch.setattr(assistant, "call_model", boom)
+    j = ask(client, admin, "ของใกล้หมดมีอะไรบ้าง").json()
+    assert j["mode"] == "local" and "โควตา" in j["note"] and j["reply"]
+
+
+def test_pasted_text_summary_without_ai_says_how_to_enable(client):
+    h = login(client, "admin")
+    j = ask(client, h, "ช่วยสรุปข้อความนี้ " + "ประชุมเรื่องการจัดชั้นวางใหม่ " * 30).json()
+    assert "text" in j["topics"] and "ผู้ช่วย AI" in j["reply"]
+
+
+def test_settings_masked_admin_only_and_https(client):
+    admin = login(client, "admin")
+    r = client.put(f"{API}/settings/ai", headers=admin, json={"provider": "custom", "base_url": "http://evil.local/v1",
+                                                               "model": "x", "api_key": "k"})
+    assert r.status_code == 422
+    r = client.put(f"{API}/settings/ai", headers=admin, json={"provider": "typhoon", "api_key": "sk-typhoon-secret-999999", "enabled": True})
+    j = r.json()
+    assert j["api_key"] != "sk-typhoon-secret-999999" and j["api_key"].endswith("9999")
+    assert j["base_url"] == "https://api.opentyphoon.ai/v1" and j["model"].startswith("typhoon")
+    staff = login(client, "staff")
+    assert client.get(f"{API}/settings/ai", headers=staff).status_code == 403
+    assert client.put(f"{API}/settings/ai", headers=staff, json={"enabled": False}).status_code == 403
+
+
+def test_rate_limit(client):
+    h = login(client, "viewer")
+    codes = [ask(client, h, "สรุปภาพรวมวันนี้").status_code for _ in range(14)]
+    assert codes.count(429) >= 1 and codes[0] == 200
+
+
+def test_near_expiry_is_not_low_stock(client):
+    h = login(client, "admin")
+    j = ask(client, h, "สินค้าใกล้หมดอายุ 30 วัน").json()
+    assert "expiry" in j["topics"] and "low" not in j["topics"]
+    j = ask(client, h, "วิธีตรวจนับสต็อก").json()
+    assert j["topics"] == ["howto"]
+
+
+def test_call_model_http_errors(monkeypatch):
+    import httpx
+
+    class R:
+        def __init__(self, code, body=None):
+            self.status_code, self._b = code, body
+
+        def json(self):
+            return self._b
+    cfg = {"base_url": "https://x.test/v1", "api_key": "k", "model": "m"}
+    for code, word in ((429, "โควตา"), (401, "คีย์"), (500, "500")):
+        monkeypatch.setattr(httpx, "post", lambda *a, code=code, **k: R(code, {}))
+        try:
+            assistant.call_model(cfg, [])
+            raise AssertionError("no error")
+        except assistant.AIError as e:
+            assert word in str(e)
+    sent = {}
+
+    def ok(url, **k):
+        sent["url"], sent["json"], sent["headers"] = url, k["json"], k["headers"]
+        return R(200, {"choices": [{"message": {"content": "สวัสดี"}}]})
+    monkeypatch.setattr(httpx, "post", ok)
+    assert assistant.call_model(cfg, [{"role": "user", "content": "hi"}]) == "สวัสดี"
+    assert sent["url"] == "https://x.test/v1/chat/completions" and sent["headers"]["Authorization"] == "Bearer k"
+    assert sent["json"]["model"] == "m"

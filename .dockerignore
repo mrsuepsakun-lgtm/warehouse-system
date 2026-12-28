@@ -1,0 +1,6 @@
+**/__pycache__
+**/*.db
+backend/tests
+docs/*
+!docs/MANUAL.md
+deploy

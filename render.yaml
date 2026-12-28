@@ -1,0 +1,19 @@
+# Render Blueprint (free plan). In Render: New > Blueprint > pick this repository.
+# You will be asked for DATABASE_URL: paste the connection string of a free Neon PostgreSQL database.
+services:
+  - type: web
+    name: warehouse
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_DEMO
+        value: "1"
+      # password for the sample users (admin, manager, staff, sales, viewer) on this public site: type your own
+      - key: DEMO_PASSWORD
+        sync: false
