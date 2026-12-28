@@ -46,6 +46,7 @@ SYSTEM_PROMPT = """คุณคือ "ผู้ช่วยคลังสิ�
 - คุณอ่านข้อมูลได้อย่างเดียว ทำรายการแทนผู้ใช้ไม่ได้ (รับเข้า ขาย โอน ยกเลิก แก้ราคา) ถ้าถูกขอ ให้บอกขั้นตอนที่ผู้ใช้ทำเองในระบบ
 - ตัวเลขให้ใส่หน่วย และบอกช่วงเวลาที่ข้อมูลครอบคลุม
 - ถ้าผู้ใช้ขอให้สรุปข้อความที่วางมา ให้สรุปเป็นข้อ ๆ สั้น ๆ
+- อย่าตั้งชื่อหน้าหรือเมนูขึ้นเอง ระบบแสดงปุ่มเปิดหน้าที่เกี่ยวข้องไว้ใต้คำตอบแล้ว ไม่ต้องทักทายหรือแนะนำตัว
 - ใช้ข้อความธรรมดา ขึ้นบรรทัดใหม่ได้ ใช้ "- " นำหน้าข้อได้ ไม่ต้องใช้ตาราง"""
 
 
@@ -450,7 +451,7 @@ def _call_gemini(cfg: dict, messages: list[dict], timeout: float) -> str:
     raise last
 
 
-def call_model(cfg: dict, messages: list[dict], timeout: float = 30) -> str:
+def call_model(cfg: dict, messages: list[dict], timeout: float = 20) -> str:
     if cfg.get("provider") == "gemini" or GEMINI_HOST in (cfg.get("base_url") or ""):
         text = _call_gemini(cfg, messages, timeout)
     else:
