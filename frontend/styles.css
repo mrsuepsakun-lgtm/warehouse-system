@@ -310,6 +310,7 @@ details.gen{margin-top:10px}details.gen summary{cursor:pointer;color:var(--acc);
 
 /* print sheet: documents and barcode labels */
 .print-layer{position:fixed;inset:0;z-index:90;background:#e8ebf2;overflow:auto;padding-bottom:40px}
+@media screen and (max-width:899px){.print-layer{bottom:calc(59px + env(safe-area-inset-bottom));z-index:9}}
 .print-bar{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;background:var(--navy);color:#fff;z-index:2}
 .print-bar button{min-height:40px}.print-bar #print-close{color:var(--ink)}
 .print-sheet{background:#fff;color:#111;width:210mm;max-width:calc(100% - 16px);margin:12px auto;padding:12mm;box-shadow:0 2px 12px rgba(0,0,0,.15);font-size:13px}

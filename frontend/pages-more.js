@@ -16,6 +16,7 @@
     document.body.classList.add('printing');
   }
   function closeSheet() { ps.open = false; document.body.classList.remove('printing'); }
+  window.addEventListener('hashchange', () => { if (ps.open) closeSheet(); });   // a tap on the bottom bar or menu leaves the preview
   function doPrint() { try { window.print(); } catch (e) { toast('เบราว์เซอร์นี้สั่งพิมพ์จากหน้านี้ไม่ได้', true); } }
 
   function docHtml(d) {
@@ -50,7 +51,7 @@
   const PrintLayer = {
     setup() {
       return () => (ps.open ? html`<div class="print-layer" role="dialog" aria-label="ตัวอย่างก่อนพิมพ์">
-        <div class="print-bar no-print"><b>ตัวอย่างก่อนพิมพ์</b><span class="row"><button class="main" id="print-go" onClick=${doPrint}>พิมพ์ / บันทึก PDF</button><button id="print-close" onClick=${closeSheet}>ปิด</button></span></div>
+        <div class="print-bar no-print"><b>ตัวอย่างก่อนพิมพ์</b><span class="row"><button class="main" id="print-go" onClick=${doPrint}>พิมพ์ / บันทึก PDF</button><button id="print-close" onClick=${closeSheet}>← กลับ</button></span></div>
         <div class="print-sheet" innerHTML=${ps.kind === 'doc' ? docHtml(ps.data) : labelsHtml(ps.data, ps.opt)}></div></div>` : null);
     },
   };
