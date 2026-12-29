@@ -290,6 +290,8 @@
       packs: (p.packs || []).slice().sort((a, b) => a.factor - b.factor).map((k) => ({ ...k, unit: S.units.find((x) => x.id === k.unit_id) })), scanned_pack: null };
   }
   const packCodes = (p) => (p.packs || []).map((k) => k.barcode).filter(Boolean);
+  const SKU_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,49}$/;
+  const checkSku = (sku) => { if (!SKU_RE.test(sku || '')) fail(422, 'BAD_SKU', 'รหัส SKU ใช้ได้เฉพาะตัวอักษรอังกฤษ A-Z ตัวเลข 0-9 และ - _ . / ไม่มีภาษาไทยหรือช่องว่าง (ถ้าพิมพ์แล้วเป็นภาษาไทย ให้สลับแป้นเป็นภาษาอังกฤษ)'); };
   function checkCodes(codes, packs, pid) {
     const pc = (packs || []).map((k) => k.barcode).filter(Boolean);
     if ([...codes, ...pc].some((c) => String(c).length > 64)) fail(422, 'VALIDATION', 'บาร์โค้ดยาวได้ไม่เกิน 64 ตัว');
@@ -390,6 +392,7 @@
     ['GET', /^\/products\/(\d+)$/, (m, b, u) => { need(u, 'stock.view'); return productOut(prodOf(+m[1]), u); }],
     ['POST', /^\/products$/, (m, b, u) => transact(() => {
       need(u, 'product.edit');
+      checkSku(b.sku);
       if (S.products.find((p) => p.sku === b.sku)) fail(409, 'DUPLICATE_SKU', `รหัส SKU ${b.sku} มีอยู่แล้ว`);
       checkCodes(b.barcodes || [], b.packs, null);
       const p = { id: nextId('products'), sku: b.sku, name: b.name, category_id: b.category_id || null, unit_id: b.base_unit_id, cost_price: 0,
@@ -401,7 +404,10 @@
     ['PUT', /^\/products\/(\d+)$/, (m, b, u) => transact(() => {
       need(u, 'product.edit');
       const p = prodOf(+m[1]);
+      const nsku = 'sku' in b ? String(b.sku || '').trim() : p.sku;
+      if (nsku !== p.sku) { checkSku(nsku); if (S.products.some((x) => x.sku === nsku && x.id !== p.id)) fail(409, 'DUPLICATE_SKU', `รหัส SKU ${nsku} มีอยู่แล้ว`); }
       checkCodes('barcodes' in b ? b.barcodes : p.barcodes, 'packs' in b ? b.packs : null, p.id);
+      p.sku = nsku;
       ['name', 'category_id', 'supplier_id', 'sale_price', 'reorder_point', 'reorder_qty', 'track_lot', 'track_expiry', 'is_active', 'barcodes'].forEach((k) => { if (k in b) p[k] = b[k]; });
       if ('packs' in b) p.packs = makePacks(b.packs, p.unit_id);
       audit(u.username, 'update', 'product', p.id, b);

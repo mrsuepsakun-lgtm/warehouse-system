@@ -1,5 +1,8 @@
 /* Warehouse web app, core: helpers, shell and phase-1 pages. Vue 3 runtime + htm templates: no build step, no eval.
    pages-*.js add the other modules through WH.page(); main.js mounts the app. */
+const WH_SKU_RE = /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,49}$/;
+const WH_SKU_MSG = 'รหัส SKU ใช้ได้เฉพาะตัวอักษรอังกฤษ A-Z ตัวเลข 0-9 และ - _ . / ไม่มีภาษาไทยหรือช่องว่าง (ถ้าพิมพ์แล้วเป็นภาษาไทย ให้สลับแป้นเป็นภาษาอังกฤษ)';
+window.WH_SKU_RE = WH_SKU_RE; window.WH_SKU_MSG = WH_SKU_MSG;
 {
   const { createApp, reactive, ref, computed, onMounted, onUnmounted, watch, h } = Vue;
   const html = htm.bind(h);
@@ -470,15 +473,18 @@
         try { photo.value = await shrinkPhoto(file); if (preview.value) URL.revokeObjectURL(preview.value); preview.value = URL.createObjectURL(photo.value); }
         catch (err) { msg.value = err.message; }
       }
+      const skuChanged = () => !e0 || f.sku.trim() !== e0.sku;
+      const skuBad = () => !!f.sku.trim() && skuChanged() && !WH_SKU_RE.test(f.sku.trim());
       const codes = () => [...new Set(f.barcode.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean))];
       const packBody = () => packs.value.filter((k) => k.unit_id && +k.factor > 0).map((k) => ({ unit_id: +k.unit_id, factor: k.factor, barcode: k.barcode.trim() || null }));
       async function save(e) {
         e.preventDefault(); busy.value = true; msg.value = '';
         if (packs.value.some((k) => k.unit_id && !(+k.factor > 1))) { msg.value = 'หน่วยแพ็กต้องมีจำนวนมากกว่า 1'; busy.value = false; return; }
+        if (skuBad()) { msg.value = WH_SKU_MSG; busy.value = false; return; }
         try {
           const common = { name: f.name.trim(), category_id: f.category_id ? +f.category_id : null, sale_price: f.sale_price || 0, reorder_point: f.reorder_point || 0,
             reorder_qty: f.reorder_qty || 0, track_lot: f.track_expiry, track_expiry: f.track_expiry, barcodes: codes(), packs: packBody() };
-          const made = e0 ? await Api.put('/products/' + e0.id, { ...common, is_active: f.is_active })
+          const made = e0 ? await Api.put('/products/' + e0.id, { ...common, is_active: f.is_active, ...(skuChanged() ? { sku: f.sku.trim() } : {}) })
             : await Api.post('/products', { ...common, sku: f.sku.trim(), base_unit_id: +f.base_unit_id });
           if (photo.value) {
             try { await Api.uploadImage(made.id, photo.value); } catch (err) { toast('เพิ่มสินค้าแล้ว แต่บันทึกรูปไม่สำเร็จ: ' + errText(err), true); props.onDone(made); busy.value = false; return; }
@@ -507,7 +513,7 @@
       const baseName = () => (store.units.find((u) => String(u.id) === String(f.base_unit_id)) || {}).name || '';
       return () => html`<form class="panel" onSubmit=${save}><h2>${e0 ? 'แก้ไขสินค้า' : 'เพิ่มสินค้าใหม่'}</h2>
         <div class="grid2">
-          ${field('sku', 'รหัส SKU', { required: true, disabled: !!e0 }, e0 ? null : () => scanInto((v) => (f.sku = v), 50))}${field('name', 'ชื่อสินค้า', { required: true })}
+          <div>${field('sku', 'รหัส SKU (A-Z 0-9 - _ . /)', { required: true, maxlength: 50 }, () => scanInto((v) => (f.sku = v), 50))}${skuBad() ? html`<div class="err-line" id="pf-sku-warn">${WH_SKU_MSG}</div>` : null}</div>${field('name', 'ชื่อสินค้า', { required: true })}
           <label><span>หมวด</span><select id="pf-cat" value=${f.category_id} onChange=${(e) => (f.category_id = e.target.value)}><option value="">ไม่ระบุ</option>${store.cats.map((c) => html`<option value=${c.id}>${c.name}</option>`)}</select></label>
           <label><span>หน่วยนับหลัก</span><select id="pf-unit" disabled=${!!e0} value=${f.base_unit_id} onChange=${(e) => (f.base_unit_id = e.target.value)}>${store.units.map((u) => html`<option value=${u.id}>${u.name}</option>`)}</select></label>
           ${field('sale_price', 'ราคาขาย (บาท)', { inputmode: 'decimal' })}${field('reorder_point', 'จุดสั่งซื้อ', { inputmode: 'decimal' })}

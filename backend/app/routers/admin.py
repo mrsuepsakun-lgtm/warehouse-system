@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import notify, schemas, security
+from . import core
 from ..db import get_db
 from ..models import Category, Permission, Product, ProductBarcode, Role, Setting, Supplier, Unit, User, Warehouse
 from ..services import audit
@@ -238,6 +239,8 @@ def check_rows(db: Session, raw: list[dict]) -> list[dict]:
         old = existing_skus.get(sku.upper())
         if old is not None:
             sku = old.sku          # SKU is matched without caring about upper/lower case
+        elif sku and not core.SKU_RE.match(sku):
+            e.append("SKU ใช้ได้เฉพาะ A-Z 0-9 และ - _ . / (ไม่มีภาษาไทยหรือช่องว่าง)")
         if sku.upper() in seen_sku:
             e.append("SKU ซ้ำในไฟล์")
         seen_sku.add(sku.upper())

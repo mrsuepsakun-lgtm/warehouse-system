@@ -301,6 +301,7 @@
       [['sku', 'SKU', 50], ['name', 'ชื่อสินค้า', 200], ['category', 'หมวด', 100], ['barcode', 'บาร์โค้ด', 64]]
         .forEach(([k, label, most]) => { if ((row[k] || '').length > most) e.push(`${label} ยาวเกิน ${most} ตัวอักษร`); });
       if (!sku) e.push('ไม่มี SKU'); if (!name) e.push('ไม่มีชื่อสินค้า');
+      if (sku && !old && !/^[A-Za-z0-9][A-Za-z0-9._\/-]{0,49}$/.test(sku)) e.push('SKU ใช้ได้เฉพาะ A-Z 0-9 และ - _ . / (ไม่มีภาษาไทยหรือช่องว่าง)');
       if (seenSku.has(sku.toUpperCase())) e.push('SKU ซ้ำในไฟล์'); seenSku.add(sku.toUpperCase());
       const unit = S().units.find((u) => u.code === (row.unit || '').toUpperCase());
       if (!unit) e.push(`ไม่รู้จักหน่วย '${row.unit || ''}' (ใช้ ${S().units.map((u) => u.code).join(', ')})`);

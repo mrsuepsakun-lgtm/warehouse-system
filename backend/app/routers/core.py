@@ -1,4 +1,5 @@
 """Auth, master data (products, categories, units, warehouses, locations) and stock views."""
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -162,9 +163,20 @@ def _packs(db: Session, packs: list, base_unit_id: int) -> list[ProductPack]:
     return out
 
 
+SKU_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,49}$")
+SKU_MSG = ("รหัส SKU ใช้ได้เฉพาะตัวอักษรอังกฤษ A-Z ตัวเลข 0-9 และ - _ . / ไม่มีภาษาไทยหรือช่องว่าง "
+           "(ถ้าพิมพ์แล้วเป็นภาษาไทย ให้สลับแป้นเป็นภาษาอังกฤษ)")
+
+
+def _check_sku(sku: str):
+    if not SKU_RE.match(sku or ""):
+        err(422, "BAD_SKU", SKU_MSG)
+
+
 @router.post("/products", response_model=schemas.ProductOut)
 def create_product(body: schemas.ProductIn, db: Session = Depends(get_db),
                    user: User = Depends(security.need("product.edit"))):
+    _check_sku(body.sku)
     if db.scalar(select(Product).where(Product.sku == body.sku)):
         err(409, "DUPLICATE_SKU", f"รหัส SKU {body.sku} มีอยู่แล้ว")
     _check_barcodes(db, body.barcodes, packs=body.packs)
@@ -183,6 +195,14 @@ def update_product(pid: int, body: schemas.ProductUpdate, db: Session = Depends(
                    user: User = Depends(security.need("product.edit"))):
     p = db.get(Product, pid) or err(404, "NOT_FOUND", "ไม่พบสินค้า")
     changes = body.model_dump(exclude_unset=True)
+    if "sku" in changes:
+        changes["sku"] = (changes["sku"] or "").strip()
+        if changes["sku"] == p.sku:
+            changes.pop("sku")
+        else:
+            _check_sku(changes["sku"])
+            if db.scalar(select(Product).where(Product.sku == changes["sku"], Product.id != pid)):
+                err(409, "DUPLICATE_SKU", f"รหัส SKU {changes['sku']} มีอยู่แล้ว")
     before = {k: getattr(p, k) for k in changes if k not in ("barcodes", "packs")}
     codes = changes["barcodes"] if "barcodes" in changes else [b.barcode for b in p.barcodes]
     _check_barcodes(db, codes, pid, packs=body.packs if "packs" in changes else None)

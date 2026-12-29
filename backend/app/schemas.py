@@ -69,6 +69,7 @@ class ProductIn(BaseModel):
 
 
 class ProductUpdate(BaseModel):
+    sku: str | None = Field(default=None, min_length=1, max_length=50)
     name: str | None = None
     category_id: int | None = None
     sale_price: Decimal | None = None

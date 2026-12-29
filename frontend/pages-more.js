@@ -39,13 +39,17 @@
 
   // a label shows the product's own barcode when it has one, so the till or the app can scan it; else the SKU
   const codeOf = (p) => (p.barcodes && p.barcodes[0] ? p.barcodes[0].barcode || p.barcodes[0] : p.sku);
+  // Code 128 holds only English letters, digits and symbols; any other code (Thai, for example) prints as a QR code,
+  // which the app's camera scanner reads too
+  const codeImg = (code, h) => window.WH_barcodeSvg(code, { height: h })
+    || (window.WH_qrSvg ? `<div class="qr-wrap">${window.WH_qrSvg(code, { size: h + 30 })}</div>` : '');
   function labelsHtml(items, opt) {
     const cards = [];
     items.forEach((x) => { for (let i = 0; i < (x.copies || 1); i++) cards.push(x); });
     return `<div class="labels ${opt.size === 'big' ? 'big' : ''}">${cards.map((x) => x.loc
-      ? `<div class="label loc"><div class="lc">${esc(x.code)}</div>${window.WH_barcodeSvg(x.code, { height: 40 })}<small>${esc(x.wh)}${x.zone ? ' · โซน ' + esc(x.zone) : ''}</small></div>`
+      ? `<div class="label loc"><div class="lc">${esc(x.code)}</div>${codeImg(x.code, 40)}<small>${esc(x.wh)}${x.zone ? ' · โซน ' + esc(x.zone) : ''}</small></div>`
       : `<div class="label"><div class="ln">${esc(x.name)}</div><div class="lr"><small>${esc(x.sku)}</small>${opt.price ? `<b>${esc(money(x.sale_price))}</b>` : ''}</div>
-          ${window.WH_barcodeSvg(codeOf(x), { height: 38 }) || `<div class="muted">บาร์โค้ดนี้พิมพ์ไม่ได้</div>`}<small class="code">${esc(codeOf(x))}</small></div>`).join('')}</div>`;
+          ${codeImg(codeOf(x), 38)}<small class="code">${esc(codeOf(x))}</small></div>`).join('')}</div>`;
   }
 
   const PrintLayer = {

@@ -292,3 +292,42 @@ def test_restyle_renames_untouched_grocery_sample_only(session_factory, seeded):
         assert db.scalar(select(Supplier).where(Supplier.code == "SUP-01")).name.startswith("บริษัท ปากกาไทย")
         assert db.get(Setting, "sample_theme")
     assert restyle.run(session_factory) == "already done"
+
+
+# ---------- SKU must be barcode-safe (Thai typed by mistake broke the label) ----------
+def test_sku_rejects_thai_and_spaces_and_can_be_corrected(client):
+    h = login(client, "admin")
+    unit = client.get(f"{API}/units", headers=h).json()[0]["id"]
+    body = {"name": "ปากกา", "base_unit_id": unit, "sale_price": "10"}
+    for bad in ("\u0e35\u0e4a", "ปากกา-01", "PEN 01", "-PEN"):
+        r = client.post(f"{API}/products", headers=h, json={**body, "sku": bad})
+        assert r.status_code == 422 and r.json()["code"] == "BAD_SKU", bad
+    r = client.post(f"{API}/products", headers=h, json={**body, "sku": "PEN-0099"})
+    assert r.status_code == 200
+    pid = r.json()["id"]
+    # the SKU can now be changed on edit, checked the same way
+    assert client.put(f"{API}/products/{pid}", headers=h, json={"sku": "ปากกา"}).json()["code"] == "BAD_SKU"
+    assert client.put(f"{API}/products/{pid}", headers=h, json={"sku": "PEN-001"}).status_code == 409
+    r = client.put(f"{API}/products/{pid}", headers=h, json={"sku": "PEN-0100", "sale_price": "12"})
+    assert r.status_code == 200 and r.json()["sku"] == "PEN-0100"
+    assert product(client, h, "PEN-0100")["id"] == pid
+
+
+def test_old_product_with_bad_sku_can_still_be_edited(client, session_factory):
+    h = login(client, "admin")
+    unit = client.get(f"{API}/units", headers=h).json()[0]["id"]
+    pid = client.post(f"{API}/products", headers=h, json={"sku": "TMP-1", "name": "ปากกา", "base_unit_id": unit}).json()["id"]
+    with session_factory() as s:   # a row saved before the check existed
+        s.execute(text("UPDATE products SET sku = :s WHERE id = :i"), {"s": "\u0e35\u0e4a", "i": pid})
+        s.commit()
+    r = client.put(f"{API}/products/{pid}", headers=h, json={"sku": "\u0e35\u0e4a", "sale_price": "15"})
+    assert r.status_code == 200 and r.json()["sale_price"] in ("15", "15.00", "15.0000")
+
+
+def test_import_flags_thai_sku(client):
+    m = login(client, "manager")
+    csv_text = ("sku,name,unit\n" "ปากกา01,ปากกา,EA\n" "PEN-9001,ปากกา,EA\n")
+    r = client.post(f"{API}/import/products", headers=m, files={"file": ("p.csv", csv_text.encode(), "text/csv")}).json()
+    assert r["errors"] == 1
+    bad = [x for x in r["rows"] if x["errors"]][0]
+    assert any("SKU ใช้ได้เฉพาะ" in e for e in bad["errors"])
