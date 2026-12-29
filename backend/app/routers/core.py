@@ -114,7 +114,7 @@ def list_products(q: str = "", active: bool = True, low: bool = False, page: int
     return rows[(page - 1) * size: page * size]
 
 
-@router.get("/products/by-barcode/{code}", response_model=schemas.ProductOut)
+@router.get("/products/by-barcode/{code:path}", response_model=schemas.ProductOut)
 def by_barcode(code: str, db: Session = Depends(get_db), user: User = Depends(security.need("stock.view"))):
     p = db.scalar(select(Product).join(ProductBarcode).where(ProductBarcode.barcode == code))
     p = p or db.scalar(select(Product).where(Product.sku == code))

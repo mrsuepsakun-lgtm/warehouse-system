@@ -101,7 +101,7 @@
     const close = el('button', { type: 'button', class: 'scan-close', 'aria-label': 'ปิดกล้อง', text: 'ปิด' });
     const frame = el('div', { class: 'scan-frame' }, [video, el('div', { class: 'scan-line' })]);
     const box = el('div', { class: 'scan-box', role: 'dialog', 'aria-label': 'สแกนบาร์โค้ดด้วยกล้อง' },
-      [el('div', { class: 'scan-head' }, [el('b', { text: 'สแกนบาร์โค้ด' }), close]), frame, note, el('div', { class: 'scan-actions' }, [photoBtn, photoIn])]);
+      [el('div', { class: 'scan-head' }, [el('b', { text: 'สแกนบาร์โค้ดหรือ QR' }), close]), frame, note, el('div', { class: 'scan-actions' }, [photoBtn, photoIn])]);
     const wrap = el('div', { class: 'scan-wrap', id: 'scan-sheet' }, [box]);
     document.body.appendChild(wrap);
 

@@ -1,3 +1,4 @@
+from typing import Annotated
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -63,7 +64,7 @@ class ProductIn(BaseModel):
     track_lot: bool = False
     track_expiry: bool = False
     supplier_id: int | None = None
-    barcodes: list[str] = []
+    barcodes: list[Annotated[str, Field(min_length=1, max_length=64)]] = []
     packs: list[PackIn] = Field(default=[], max_length=10)
 
 
@@ -77,7 +78,7 @@ class ProductUpdate(BaseModel):
     track_expiry: bool | None = None
     is_active: bool | None = None
     supplier_id: int | None = None
-    barcodes: list[str] | None = None
+    barcodes: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = None
     packs: list[PackIn] | None = Field(default=None, max_length=10)
 
 

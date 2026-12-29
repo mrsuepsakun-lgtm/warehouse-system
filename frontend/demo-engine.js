@@ -274,6 +274,7 @@
   const packCodes = (p) => (p.packs || []).map((k) => k.barcode).filter(Boolean);
   function checkCodes(codes, packs, pid) {
     const pc = (packs || []).map((k) => k.barcode).filter(Boolean);
+    if ([...codes, ...pc].some((c) => String(c).length > 64)) fail(422, 'VALIDATION', 'บาร์โค้ดยาวได้ไม่เกิน 64 ตัว');
     if (new Set([...codes, ...pc]).size < codes.length + pc.length) fail(409, 'DUPLICATE_BARCODE', 'บาร์โค้ดซ้ำกันในสินค้านี้');
     for (const c of [...codes, ...pc]) { const o = S.products.find((x) => x.id !== pid && (x.barcodes.includes(c) || packCodes(x).includes(c))); if (o) fail(409, 'DUPLICATE_BARCODE', `บาร์โค้ด ${c} ใช้กับสินค้าอื่นแล้ว`); }
   }

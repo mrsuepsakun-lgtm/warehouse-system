@@ -487,21 +487,38 @@
         } catch (err) { msg.value = errText(err); }
         busy.value = false;
       }
-      const field = (k, label, attrs = {}) => html`<label><span>${label}</span><input id=${'pf-' + k} value=${f[k]} onInput=${(e) => (f[k] = e.target.value)} ...${attrs} /></label>`;
+      // camera scan (barcode or QR) straight into a field, so codes need not be typed
+      let scanner = null;
+      function scanInto(set, max) {
+        if (!window.WHScan) { msg.value = 'เปิดกล้องไม่ได้ในเบราว์เซอร์นี้'; return; }
+        scanner = window.WHScan.open((code) => {
+          const v = String(code || '').trim();
+          if (!v) return;
+          if (v.length > max) { msg.value = `รหัสที่สแกนยาว ${v.length} ตัว เกินที่ช่องนี้รับได้ (${max} ตัว)`; return; }
+          msg.value = ''; set(v);
+        });
+      }
+      onUnmounted(() => { if (scanner) scanner.stop(); });
+      const addCode = (v) => { const list = codes(); if (!list.includes(v)) f.barcode = [...list, v].join(', '); };
+      const camBtn = (id, label, onClick) => html`<button type="button" id=${id} class="cam-btn" aria-label=${label} title=${label} onClick=${onClick}>${Icon('camera')}</button>`;
+      const field = (k, label, attrs = {}, scan = null) => html`<label><span>${label}</span>${scan
+        ? html`<div class="scan-row"><input id=${'pf-' + k} value=${f[k]} onInput=${(e) => (f[k] = e.target.value)} ...${attrs} />${camBtn('pf-' + k + '-scan', 'สแกนบาร์โค้ดหรือ QR ด้วยกล้อง', scan)}</div>`
+        : html`<input id=${'pf-' + k} value=${f[k]} onInput=${(e) => (f[k] = e.target.value)} ...${attrs} />`}</label>`;
       const baseName = () => (store.units.find((u) => String(u.id) === String(f.base_unit_id)) || {}).name || '';
       return () => html`<form class="panel" onSubmit=${save}><h2>${e0 ? 'แก้ไขสินค้า' : 'เพิ่มสินค้าใหม่'}</h2>
         <div class="grid2">
-          ${field('sku', 'รหัส SKU', { required: true, disabled: !!e0 })}${field('name', 'ชื่อสินค้า', { required: true })}
+          ${field('sku', 'รหัส SKU', { required: true, disabled: !!e0 }, e0 ? null : () => scanInto((v) => (f.sku = v), 50))}${field('name', 'ชื่อสินค้า', { required: true })}
           <label><span>หมวด</span><select id="pf-cat" value=${f.category_id} onChange=${(e) => (f.category_id = e.target.value)}><option value="">ไม่ระบุ</option>${store.cats.map((c) => html`<option value=${c.id}>${c.name}</option>`)}</select></label>
           <label><span>หน่วยนับหลัก</span><select id="pf-unit" disabled=${!!e0} value=${f.base_unit_id} onChange=${(e) => (f.base_unit_id = e.target.value)}>${store.units.map((u) => html`<option value=${u.id}>${u.name}</option>`)}</select></label>
           ${field('sale_price', 'ราคาขาย (บาท)', { inputmode: 'decimal' })}${field('reorder_point', 'จุดสั่งซื้อ', { inputmode: 'decimal' })}
-          ${field('reorder_qty', 'จำนวนสั่งต่อครั้ง', { inputmode: 'decimal' })}${field('barcode', 'บาร์โค้ด (หลายอันคั่นด้วยจุลภาค)', { inputmode: 'numeric' })}
+          ${field('reorder_qty', 'จำนวนสั่งต่อครั้ง', { inputmode: 'decimal' })}${field('barcode', 'บาร์โค้ด / QR (หลายอันคั่นด้วยจุลภาค)', {}, () => scanInto(addCode, 64))}
         </div>
         <div class="packs"><b>หน่วยแพ็ก</b> <small class="muted">เช่น 1 ลัง = 24 ${baseName() || 'ชิ้น'} รับหรือขายเป็นลังได้ ระบบนับสต็อกเป็น${baseName() || 'หน่วยหลัก'}</small>
           ${packs.value.map((k, i) => html`<div class="pack-row">
             <select id=${'pf-pack-unit-' + i} aria-label="หน่วยแพ็ก" value=${k.unit_id} onChange=${(e) => (k.unit_id = e.target.value)}><option value="">เลือกหน่วย</option>${store.units.filter((u) => String(u.id) !== String(f.base_unit_id)).map((u) => html`<option value=${u.id}>${u.name}</option>`)}</select>
             <span>=</span><input id=${'pf-pack-factor-' + i} aria-label="จำนวนต่อแพ็ก" inputmode="decimal" value=${k.factor} onInput=${(e) => (k.factor = e.target.value)} /><span>${baseName()}</span>
-            <input id=${'pf-pack-barcode-' + i} aria-label="บาร์โค้ดของแพ็ก" placeholder="บาร์โค้ดแพ็ก (ไม่บังคับ)" inputmode="numeric" value=${k.barcode} onInput=${(e) => (k.barcode = e.target.value)} />
+            <input id=${'pf-pack-barcode-' + i} aria-label="บาร์โค้ดของแพ็ก" placeholder="บาร์โค้ดแพ็ก (ไม่บังคับ)" value=${k.barcode} onInput=${(e) => (k.barcode = e.target.value)} />
+            ${camBtn('pf-pack-scan-' + i, 'สแกนบาร์โค้ดแพ็กด้วยกล้อง', () => scanInto((v) => (k.barcode = v), 64))}
             <button type="button" class="link" onClick=${() => packs.value.splice(i, 1)}>ลบ</button></div>`)}
           ${packs.value.length < 5 ? html`<button type="button" id="pf-add-pack" class="link" onClick=${() => packs.value.push(reactive({ unit_id: '', factor: '', barcode: '' }))}>+ เพิ่มหน่วยแพ็ก</button>` : null}</div>
         ${e0 ? null : html`<div class="photo-pick">${preview.value ? html`<img class="pimg big" src=${preview.value} alt="รูปสินค้าที่เลือก" />` : html`<span class="pimg big ph">ยังไม่มีรูป</span>`}

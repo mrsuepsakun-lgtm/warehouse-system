@@ -250,3 +250,17 @@ def test_migrate_adds_new_columns_and_permissions_keeping_data():
         assert "stock.writeoff" not in {p.code for p in staff.permissions}
         assert s.scalar(select(Permission).where(Permission.code == "setup.edit")) is not None
     assert migrate.add_missing_columns(eng) == []   # running again changes nothing
+
+
+def test_long_scanned_code_is_refused_cleanly(client):
+    owner_headers = login(client, "admin")
+    """A QR code longer than the 64-character column is a 422, not a database error."""
+    unit = client.get("/api/v1/units", headers=owner_headers).json()[0]["id"]
+    r = client.post("/api/v1/products", headers=owner_headers,
+                    json={"sku": "QR-LONG", "name": "QR long", "base_unit_id": unit, "barcodes": ["x" * 65]})
+    assert r.status_code == 422
+    r = client.post("/api/v1/products", headers=owner_headers,
+                    json={"sku": "QR-OK", "name": "QR ok", "base_unit_id": unit, "barcodes": ["https://example.com/p/123"]})
+    assert r.status_code in (200, 201), r.text
+    found = client.get(f"{API}/products/by-barcode/" + "https%3A%2F%2Fexample.com%2Fp%2F123", headers=owner_headers)
+    assert found.status_code == 200 and found.json()["sku"] == "QR-OK", found.text
