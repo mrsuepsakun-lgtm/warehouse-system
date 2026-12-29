@@ -37,7 +37,7 @@ def ledger_matches(db):
 def test_transfer_between_warehouses_keeps_lot_and_total(client, session_factory):
     h = login(client, "staff")
     a, b = wh(client, h, 0), wh(client, h, 1)
-    p = product(client, h, "BEV-001")
+    p = product(client, h, "GLU-001")
     before = total(client, h, p["id"])
     to = locs(client, h, b["id"])[0]
     r = client.post(f"{API}/transfers?confirm=true", headers=h, json={
@@ -58,7 +58,7 @@ def test_transfer_between_warehouses_keeps_lot_and_total(client, session_factory
 def test_transfer_rejects_wrong_location_and_too_much(client):
     h = login(client, "staff")
     a, b = wh(client, h, 0), wh(client, h, 1)
-    p = product(client, h, "HOM-001")
+    p = product(client, h, "OFF-001")
     wrong = locs(client, h, a["id"])[0]
     r = client.post(f"{API}/transfers", headers=h, json={"from_warehouse_id": a["id"], "to_warehouse_id": b["id"],
                                                          "lines": [{"product_id": p["id"], "qty": 1, "to_location_id": wrong["id"]}]})
@@ -73,7 +73,7 @@ def test_transfer_rejects_wrong_location_and_too_much(client):
 def test_transfer_cancel_moves_back(client):
     h = login(client, "manager")
     a = wh(client, h, 0)
-    p = product(client, h, "HOM-002")
+    p = product(client, h, "PAP-001")
     bins = locs(client, h, a["id"])
     src = client.get(f"{API}/stock?product_id={p['id']}&warehouse_id={a['id']}", headers=h).json()[0]
     dst = next(l for l in bins if l["code"] != src["location_code"])
@@ -87,7 +87,7 @@ def test_transfer_cancel_moves_back(client):
 def test_putaway_prefers_bin_with_same_product(client):
     h = login(client, "staff")
     a = wh(client, h, 0)
-    p = product(client, h, "FOO-001")
+    p = product(client, h, "ART-001")
     s = client.get(f"{API}/putaway/suggest?product_id={p['id']}&warehouse_id={a['id']}", headers=h).json()
     have = {x["location_code"] for x in client.get(f"{API}/stock?product_id={p['id']}&warehouse_id={a['id']}", headers=h).json()}
     assert s["code"] in have
@@ -120,7 +120,7 @@ def test_count_found_item_adds_stock(client):
     m = login(client, "manager")
     a = wh(client, m, 0)
     c = client.post(f"{API}/counts", headers=m, json={"warehouse_id": a["id"]}).json()
-    p = product(client, m, "HOM-003")  # no expiry tracking
+    p = product(client, m, "GLU-002")  # no expiry tracking
     loc = locs(client, m, a["id"])[-1]
     before = total(client, m, p["id"])
     r = client.post(f"{API}/counts/{c['id']}/entries", headers=m, json={"entries": [
@@ -191,7 +191,7 @@ def test_sales_order_wave_pick_pack_ship(client, session_factory):
     m = login(client, "manager")
     a = wh(client, m, 0)
     cust = client.get(f"{API}/customers", headers=m).json()[0]
-    p1, p2 = product(client, m, "BEV-001"), product(client, m, "HOM-001")
+    p1, p2 = product(client, m, "GLU-001"), product(client, m, "OFF-001")
     t1, t2 = total(client, m, p1["id"]), total(client, m, p2["id"])
     orders = []
     for lines in ([{"product_id": p1["id"], "qty": 2}], [{"product_id": p1["id"], "qty": 1}, {"product_id": p2["id"], "qty": 1}]):
@@ -226,7 +226,7 @@ def test_sales_order_wave_pick_pack_ship(client, session_factory):
 def test_quick_sale_cannot_take_goods_from_pack_area(client):
     m = login(client, "manager")
     a = wh(client, m, 0)
-    p = product(client, m, "ELE-002")
+    p = product(client, m, "FIL-001")
     have = total(client, m, p["id"]) - sum(Decimal(r["qty"]) for r in client.get(f"{API}/stock?product_id={p['id']}", headers=m).json()
                                          if r["warehouse_id"] != a["id"])
     cust = client.get(f"{API}/customers", headers=m).json()[0]
@@ -244,7 +244,7 @@ def test_quick_sale_cannot_take_goods_from_pack_area(client):
 def test_confirm_order_checks_stock_promised_to_other_orders(client):
     m = login(client, "manager")
     a = wh(client, m, 0)
-    p = product(client, m, "PER-002")
+    p = product(client, m, "PAP-002")
     have = sum(Decimal(r["qty"]) for r in client.get(f"{API}/stock?product_id={p['id']}&warehouse_id={a['id']}", headers=m).json())
     cust = client.get(f"{API}/customers", headers=m).json()[0]
     mk = lambda q: client.post(f"{API}/sales-orders", headers=m, json={"customer_id": cust["id"], "warehouse_id": a["id"],
@@ -315,7 +315,7 @@ def test_warehouse_limit_blocks_other_warehouse(client):
     a, b = wh(client, adm, 0), wh(client, adm, 1)
     client.put(f"{API}/users/{staff['id']}", headers=adm, json={"warehouse_ids": [a["id"]]})
     h = login(client, "staff")
-    p = product(client, h, "HOM-001")
+    p = product(client, h, "OFF-001")
     r = client.post(f"{API}/issues/quick", headers=h, json={"warehouse_id": b["id"], "type": "ISSUE",
                                                             "lines": [{"product_id": p["id"], "qty": 1}]})
     assert r.status_code == 403 and r.json()["code"] == "FORBIDDEN_WAREHOUSE"
@@ -348,7 +348,7 @@ def test_import_preview_errors_then_commit(client):
 def test_offline_retry_is_done_once(client):
     h = login(client, "staff")
     a = wh(client, h, 0)
-    p = product(client, h, "HOM-001")
+    p = product(client, h, "OFF-001")
     loc = locs(client, h, a["id"])[0]
     before = total(client, h, p["id"])
     body = {"warehouse_id": a["id"], "lines": [{"product_id": p["id"], "location_id": loc["id"], "qty": 2, "unit_cost": 100}]}

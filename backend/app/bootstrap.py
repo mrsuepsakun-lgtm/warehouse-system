@@ -9,13 +9,14 @@ import sys
 
 from sqlalchemy import func, select
 
-from . import migrate
+from . import migrate, restyle
 from .db import SessionLocal, engine
 from .models import User
 
 
 def main():
     migrate.run(engine, SessionLocal)  # new tables and columns are added; existing data stays
+    print('restyle:', restyle.run(SessionLocal))  # earlier grocery sample -> stationery sample, once
     with SessionLocal() as db:
         if db.scalar(select(func.count()).select_from(User)):
             print("bootstrap: users exist, nothing to do")

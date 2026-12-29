@@ -6,7 +6,7 @@ from conftest import login
 def first_ids(client, h):
     w = client.get("/api/v1/warehouses", headers=h).json()[0]
     loc = client.get(f"/api/v1/warehouses/{w['id']}/locations", headers=h).json()[0]
-    prod = client.get("/api/v1/products?q=HOM-001", headers=h).json()[0]
+    prod = client.get("/api/v1/products?q=OFF-001", headers=h).json()[0]
     return w, loc, prod
 
 
@@ -35,9 +35,9 @@ def test_sales_cannot_edit_products_or_see_cost(client):
 
 def test_barcode_lookup(client):
     h = login(client, "staff")
-    prod = client.get("/api/v1/products?q=BEV-001", headers=h).json()[0]
+    prod = client.get("/api/v1/products?q=GLU-001", headers=h).json()[0]
     code = prod["barcodes"][0]["barcode"]
-    assert client.get(f"/api/v1/products/by-barcode/{code}", headers=h).json()["sku"] == "BEV-001"
+    assert client.get(f"/api/v1/products/by-barcode/{code}", headers=h).json()["sku"] == "GLU-001"
 
 
 def test_receipt_confirm_and_cancel_flow(client):
@@ -67,7 +67,7 @@ def test_receipt_confirm_and_cancel_flow(client):
 def test_sale_preview_confirm_and_shortage(client):
     h = login(client, "sales")
     w, loc, _ = first_ids(client, h)
-    prod = client.get("/api/v1/products?q=BEV-001", headers=h).json()[0]
+    prod = client.get("/api/v1/products?q=GLU-001", headers=h).json()[0]
     stock = client.get(f"/api/v1/stock?product_id={prod['id']}&warehouse_id={w['id']}", headers=h).json()
     have = sum(Decimal(s["qty"]) for s in stock)
     body = {"type": "SALE", "warehouse_id": w["id"], "lines": [{"product_id": prod["id"], "qty": 1, "unit_price": 55}]}
@@ -92,7 +92,7 @@ def test_sales_cannot_cancel(client):
 
 def test_duplicate_sku_and_barcode(client):
     h = login(client, "manager")
-    r = client.post("/api/v1/products", headers=h, json={"sku": "BEV-001", "name": "ซ้ำ", "base_unit_id": 1})
+    r = client.post("/api/v1/products", headers=h, json={"sku": "GLU-001", "name": "ซ้ำ", "base_unit_id": 1})
     assert r.json()["code"] == "DUPLICATE_SKU"
     r = client.post("/api/v1/products", headers=h, json={"sku": "NEW-1", "name": "ใหม่", "base_unit_id": 1,
                                                           "barcodes": ["8851000000000"]})

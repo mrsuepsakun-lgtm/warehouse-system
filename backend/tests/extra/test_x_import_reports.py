@@ -50,11 +50,11 @@ def test_import_duplicate_skus(client):
 
 
 def test_import_sku_case_differs_from_existing(client):
-    """bev-001 vs existing BEV-001: should update or be flagged, not create a twin product."""
+    """glu-001 vs existing GLU-001: should update or be flagged, not create a twin product."""
     h = login(client, "manager")
-    j = up(client, h, "c.csv", (HEAD + "bev-001,ซ้ำ,,EA,1,,,,,\n").encode()).json()
+    j = up(client, h, "c.csv", (HEAD + "glu-001,ซ้ำ,,EA,1,,,,,\n").encode()).json()
     row = j["rows"][0]
-    assert row["errors"] or row["action"] == "แก้ไข", f"lower-case twin of BEV-001 would be added: {row}"
+    assert row["errors"] or row["action"] == "แก้ไข", f"lower-case twin of GLU-001 would be added: {row}"
 
 
 def test_import_bad_numbers(client):
@@ -114,7 +114,7 @@ def test_import_rows_endpoint_odd_values(client):
 
 def test_import_barcode_already_used_and_dup_in_file(client):
     h = login(client, "manager")
-    bc = client.get(f"{API}/products?q=BEV-002", headers=h).json()[0]["barcodes"][0]
+    bc = client.get(f"{API}/products?q=PEN-001", headers=h).json()[0]["barcodes"][0]
     bc = bc["barcode"] if isinstance(bc, dict) else bc
     data = (HEAD + f"B-1,a,,EA,1,,,,{bc},\nB-2,b,,EA,1,,,,999,\nB-3,c,,EA,1,,,,999,\n").encode()
     j = up(client, h, "b.csv", data).json()

@@ -28,18 +28,18 @@
     ['sales', 'มานะ ขายเก่ง', 'sales'], ['viewer', 'บัญชี ตรวจดี', 'viewer']];
   const UNITS = [['EA', 'ชิ้น'], ['PK', 'แพ็ก'], ['CS', 'ลัง'], ['BAG', 'ถุง'], ['BTL', 'ขวด']];
   const SAMPLE = [
-    ['BEV-001', 'น้ำดื่ม 600 มล. (แพ็ก 12)', 'เครื่องดื่ม', 'PK', 42, 55, 30, true],
-    ['BEV-002', 'กาแฟกระป๋อง 180 มล.', 'เครื่องดื่ม', 'EA', 11, 15, 48, true],
-    ['FOO-001', 'ข้าวหอมมะลิ 5 กก.', 'อาหารแห้ง', 'BAG', 165, 199, 20, true],
-    ['FOO-002', 'บะหมี่กึ่งสำเร็จรูป (ลัง 30)', 'อาหารแห้ง', 'CS', 150, 180, 15, true],
-    ['FOO-003', 'น้ำมันพืช 1 ลิตร', 'อาหารแห้ง', 'BTL', 48, 59, 24, true],
-    ['HOM-001', 'ผงซักฟอก 2.5 กก.', 'ของใช้ในบ้าน', 'BAG', 120, 149, 10, false],
-    ['HOM-002', 'กระดาษชำระ (แพ็ก 24)', 'ของใช้ในบ้าน', 'PK', 145, 179, 150, false],
-    ['HOM-003', 'น้ำยาล้างจาน 500 มล.', 'ของใช้ในบ้าน', 'BTL', 28, 35, 24, false],
-    ['PER-001', 'ยาสีฟัน 160 ก.', 'ของใช้ส่วนตัว', 'EA', 45, 59, 20, true],
-    ['PER-002', 'สบู่ก้อน (แพ็ก 4)', 'ของใช้ส่วนตัว', 'PK', 52, 65, 15, false],
-    ['ELE-001', 'ถ่าน AA (แพ็ก 4)', 'อุปกรณ์', 'PK', 60, 79, 120, false],
-    ['ELE-002', 'หลอดไฟ LED 9W', 'อุปกรณ์', 'EA', 39, 55, 20, false],
+    ['GLU-001', 'กาวแท่ง 8 กรัม (แพ็ก 4)', 'กาวและเทป', 'PK', 42, 55, 30, true],
+    ['PEN-001', 'ปากกาเจล 0.5 มม. สีน้ำเงิน', 'ปากกาและดินสอ', 'EA', 11, 15, 48, true],
+    ['ART-001', 'ดินน้ำมันไร้สารพิษ 1 กก.', 'อุปกรณ์ศิลปะ', 'BAG', 165, 199, 20, true],
+    ['ART-002', 'สีโปสเตอร์ 12 สี (ลัง 6 ชุด)', 'อุปกรณ์ศิลปะ', 'CS', 150, 180, 15, true],
+    ['INK-001', 'หมึกเติมอิงค์เจ็ท สีดำ 100 มล.', 'หมึกและอุปกรณ์พิมพ์', 'BTL', 48, 59, 24, true],
+    ['OFF-001', 'หนังยางวงเล็ก 500 กรัม', 'อุปกรณ์สำนักงาน', 'BAG', 120, 149, 10, false],
+    ['PAP-001', 'กระดาษ A4 80 แกรม (500 แผ่น)', 'กระดาษและสมุด', 'PK', 145, 179, 150, false],
+    ['GLU-002', 'กาวน้ำใส 50 มล.', 'กาวและเทป', 'BTL', 28, 35, 24, false],
+    ['PEN-002', 'ปากกาลบคำผิด 7 มล.', 'ปากกาและดินสอ', 'EA', 45, 59, 20, true],
+    ['PAP-002', 'สมุดปกอ่อน 60 แผ่น (แพ็ก 4)', 'กระดาษและสมุด', 'PK', 52, 65, 15, false],
+    ['PEN-003', 'ปากกาลูกลื่น 0.5 มม. น้ำเงิน (แพ็ก 12)', 'ปากกาและดินสอ', 'PK', 60, 79, 120, false],
+    ['FIL-001', 'แฟ้มสันกว้าง 2 นิ้ว A4', 'แฟ้มและจัดเก็บเอกสาร', 'EA', 39, 55, 20, false],
   ];
 
   let S = null;
@@ -58,6 +58,10 @@
     seed();
   }
   // a demo saved by an older version: give the built-in roles the permissions added since (same as backend/app/migrate.py)
+  // demos saved before the stationery theme: rename the untouched sample rows (ids, stock and history stay)
+  const RESTYLE = [["GLU-001", "กาวแท่ง 8 กรัม (แพ็ก 4)", "GLU-001", "กาวแท่ง 8 กรัม (แพ็ก 4)", "กาวและเทป"], ["PEN-001", "ปากกาเจล 0.5 มม. สีน้ำเงิน", "PEN-001", "ปากกาเจล 0.5 มม. สีน้ำเงิน", "ปากกาและดินสอ"], ["ART-001", "ดินน้ำมันไร้สารพิษ 1 กก.", "ART-001", "ดินน้ำมันไร้สารพิษ 1 กก.", "อุปกรณ์ศิลปะ"], ["ART-002", "สีโปสเตอร์ 12 สี (ลัง 6 ชุด)", "ART-002", "สีโปสเตอร์ 12 สี (ลัง 6 ชุด)", "อุปกรณ์ศิลปะ"], ["INK-001", "หมึกเติมอิงค์เจ็ท สีดำ 100 มล.", "INK-001", "หมึกเติมอิงค์เจ็ท สีดำ 100 มล.", "หมึกและอุปกรณ์พิมพ์"], ["OFF-001", "หนังยางวงเล็ก 500 กรัม", "OFF-001", "หนังยางวงเล็ก 500 กรัม", "อุปกรณ์สำนักงาน"], ["PAP-001", "กระดาษ A4 80 แกรม (500 แผ่น)", "PAP-001", "กระดาษ A4 80 แกรม (500 แผ่น)", "กระดาษและสมุด"], ["GLU-002", "กาวน้ำใส 50 มล.", "GLU-002", "กาวน้ำใส 50 มล.", "กาวและเทป"], ["PEN-002", "ปากกาลบคำผิด 7 มล.", "PEN-002", "ปากกาลบคำผิด 7 มล.", "ปากกาและดินสอ"], ["PAP-002", "สมุดปกอ่อน 60 แผ่น (แพ็ก 4)", "PAP-002", "สมุดปกอ่อน 60 แผ่น (แพ็ก 4)", "กระดาษและสมุด"], ["PEN-003", "ปากกาลูกลื่น 0.5 มม. น้ำเงิน (แพ็ก 12)", "PEN-003", "ปากกาลูกลื่น 0.5 มม. น้ำเงิน (แพ็ก 12)", "ปากกาและดินสอ"], ["FIL-001", "แฟ้มสันกว้าง 2 นิ้ว A4", "FIL-001", "แฟ้มสันกว้าง 2 นิ้ว A4", "แฟ้มและจัดเก็บเอกสาร"]];
+  const RESTYLE_PARTNERS = [["SUP-01", "บริษัท ปากกาไทย ซัพพลาย จำกัด", "บริษัท ปากกาไทย ซัพพลาย จำกัด"], ["SUP-02", "หจก. กระดาษดีค้าส่ง", "หจก. กระดาษดีค้าส่ง"], ["SUP-03", "บริษัท ศิลป์สยาม อาร์ตซัพพลาย จำกัด", "บริษัท ศิลป์สยาม อาร์ตซัพพลาย จำกัด"], ["SUP-04", "หจก. หมึกพิมพ์และอุปกรณ์สำนักงาน", "หจก. หมึกพิมพ์และอุปกรณ์สำนักงาน"], ["CUS-01", "โรงเรียนบ้านหนองแสง", "โรงเรียนบ้านหนองแสง"], ["CUS-02", "บริษัท นครพนมการบัญชี จำกัด", "บริษัท นครพนมการบัญชี จำกัด"], ["CUS-03", "ร้านถ่ายเอกสารริมโขง", "ร้านถ่ายเอกสารริมโขง"]];
+  const OLD_CATS = ["กาวและเทป", "อาหารแห้ง", "ของใช้ในบ้าน", "ของใช้ส่วนตัว", "อุปกรณ์"];
   function upgrade() {
     const known = S.permsKnown || PERMS.filter((c) => !NEW_PERMS.includes(c));
     PERMS.filter((c) => !known.includes(c)).forEach((c) => {
@@ -65,6 +69,20 @@
     });
     S.permsKnown = PERMS.slice();
     S.products.forEach((p) => { if (!p.packs) p.packs = []; });
+    if (!S.theme) {
+      for (const [oSku, oName, nSku, nName, nCat] of RESTYLE) {
+        const p = S.products.find((x) => x.sku === oSku && x.name === oName);
+        if (!p || S.products.some((x) => x.sku === nSku)) continue;
+        let c = S.cats.find((x) => x.name === nCat);
+        if (!c) { c = { id: nextId('cats'), name: nCat }; S.cats.push(c); }
+        Object.assign(p, { sku: nSku, name: nName, category_id: c.id });
+      }
+      S.cats = S.cats.filter((c) => !OLD_CATS.includes(c.name) || S.products.some((p) => p.category_id === c.id));
+      for (const [code, oName, nName] of RESTYLE_PARTNERS) {
+        for (const x of [...(S.suppliers || []), ...(S.customers || [])]) if (x.code === code && x.name === oName) x.name = nName;
+      }
+      S.theme = 'stationery';
+    }
   }
 
   function rng(seed) { let x = seed; return () => (x = (x * 16807) % 2147483647) / 2147483647; }
@@ -72,7 +90,7 @@
   function seed() {
     S = { seq: {}, users: [], units: [], cats: [], products: [], warehouses: [], locations: [], lots: [], balances: [],
       moves: [], receipts: [], issues: [], alerts: [], audit: [], docseq: {}, roles: [], idem: {}, settings: {},
-      transfers: [], counts: [], suppliers: [], customers: [], pos: [], sos: [], waves: [] };
+      transfers: [], counts: [], suppliers: [], customers: [], pos: [], sos: [], waves: [], theme: 'stationery' };
     Object.entries(ROLES).forEach(([code, [name, perms]]) => S.roles.push({ id: nextId('roles'), code, name, permissions: perms.slice() }));
     S.permsKnown = PERMS.slice();
     USERS.forEach(([u, n, r]) => S.users.push({ id: nextId('users'), username: u, full_name: n, role: r, password: 'demo1234', is_active: true, warehouse_ids: [], created_at: nowIso() }));
@@ -94,7 +112,7 @@
       const p = { id: nextId('products'), sku, name, category_id: c.id, unit_id: S.units.find((u) => u.code === unit).id,
         cost_price: 0, sale_price: price, reorder_point: rp, reorder_qty: rp * 3, track_lot: exp, track_expiry: exp,
         is_active: true, barcodes: [`885${pad(1000000000 + i * 7919, 10)}`], supplier_id: window.DemoExtra ? window.DemoExtra.supplierFor(cat) : null, packs: [] };
-      if (sku === 'BEV-002') p.packs = [{ id: nextId('packs'), unit_id: S.units.find((x) => x.code === 'CS').id, factor: 24, barcode: '18851000000021' }];
+      if (sku === 'PEN-001') p.packs = [{ id: nextId('packs'), unit_id: S.units.find((x) => x.code === 'CS').id, factor: 24, barcode: '18851000000021' }];
       S.products.push(p);
       S.warehouses.forEach((w) => {
         const locs = S.locations.filter((l) => l.warehouse_id === w.id && l.kind === 'bin');

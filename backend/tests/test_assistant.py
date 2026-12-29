@@ -16,11 +16,11 @@ def setup_function():
 
 def test_stock_question_names_product_and_qty(client):
     h = login(client, "admin")
-    r = ask(client, h, "BEV-001 เหลือเท่าไร")
+    r = ask(client, h, "GLU-001 เหลือเท่าไร")
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["mode"] == "local" and "stock" in j["topics"]
-    assert "BEV-001" in j["reply"] and "รวม" in j["reply"]
+    assert "GLU-001" in j["reply"] and "รวม" in j["reply"]
     assert any(l["route"] == "products" for l in j["links"])
 
 
@@ -40,10 +40,10 @@ def test_low_stock_expiry_sales_orders_pos(client):
 
 def test_cost_hidden_from_staff(client):
     staff = login(client, "staff")
-    j = ask(client, staff, "BEV-001 เหลือเท่าไร").json()
+    j = ask(client, staff, "GLU-001 เหลือเท่าไร").json()
     assert "ทุนเฉลี่ย" not in j["reply"]
     admin = login(client, "admin")
-    assert "ทุนเฉลี่ย" in ask(client, admin, "BEV-001 เหลือเท่าไร").json()["reply"]
+    assert "ทุนเฉลี่ย" in ask(client, admin, "GLU-001 เหลือเท่าไร").json()["reply"]
 
 
 def test_needs_sign_in(client):
@@ -58,13 +58,13 @@ def test_ai_mode_uses_facts_and_keeps_read_only_prompt(client, monkeypatch):
 
     def fake(cfg, messages, timeout=40):
         seen["cfg"], seen["messages"] = cfg, messages
-        return "<think>x</think>น้ำดื่มเหลือ 106 แพ็กครับ"
+        return "<think>x</think>กาวแท่งเหลือ 106 แพ็กครับ"
     monkeypatch.setattr(assistant, "call_model", fake)
-    j = ask(client, admin, "BEV-001 เหลือเท่าไร", [{"role": "user", "content": "สวัสดี"}, {"role": "assistant", "content": "สวัสดีครับ"}]).json()
-    assert j["mode"] == "ai" and j["reply"] == "น้ำดื่มเหลือ 106 แพ็กครับ"
+    j = ask(client, admin, "GLU-001 เหลือเท่าไร", [{"role": "user", "content": "สวัสดี"}, {"role": "assistant", "content": "สวัสดีครับ"}]).json()
+    assert j["mode"] == "ai" and j["reply"] == "กาวแท่งเหลือ 106 แพ็กครับ"
     msgs = seen["messages"]
     assert msgs[0]["role"] == "system" and "อ่านข้อมูลได้อย่างเดียว" in msgs[0]["content"]
-    assert "<data>" in msgs[-1]["content"] and "BEV-001" in msgs[-1]["content"]
+    assert "<data>" in msgs[-1]["content"] and "GLU-001" in msgs[-1]["content"]
     assert [m["role"] for m in msgs[1:3]] == ["user", "assistant"]
     assert seen["cfg"]["base_url"].startswith("https://generativelanguage.googleapis.com")
 
@@ -222,8 +222,8 @@ def test_ai_answers_in_english_when_asked(client, monkeypatch):
         seen["messages"] = messages
         return "Drinking water: 106 packs left."
     monkeypatch.setattr(assistant, "call_model", fake)
-    r = client.post(f"{API}/assistant/chat", headers=admin, json={"message": "How much BEV-001 is left?", "lang": "en"})
+    r = client.post(f"{API}/assistant/chat", headers=admin, json={"message": "How much GLU-001 is left?", "lang": "en"})
     assert r.status_code == 200 and r.json()["reply"].startswith("Drinking water")
     assert "ภาษาอังกฤษ" in seen["messages"][0]["content"]
-    client.post(f"{API}/assistant/chat", headers=admin, json={"message": "BEV-001 เหลือเท่าไร"})
+    client.post(f"{API}/assistant/chat", headers=admin, json={"message": "GLU-001 เหลือเท่าไร"})
     assert "ภาษาอังกฤษ" not in seen["messages"][0]["content"]

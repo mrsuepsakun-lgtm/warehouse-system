@@ -34,7 +34,7 @@ def push(token: str, to: str, text: str, timeout: float = 8.0) -> tuple[bool, st
 
 
 def _send_later(token, to, lines):
-    text = "แจ้งเตือนคลังสินค้า\n" + "\n".join(f"• {l}" for l in lines[:20])
+    text = "แจ้งเตือนคลังเครื่องเขียน\n" + "\n".join(f"• {l}" for l in lines[:20])
     if len(lines) > 20:
         text += f"\n…และอีก {len(lines) - 20} รายการ"
     sent_log.append(text)

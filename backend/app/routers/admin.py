@@ -176,7 +176,7 @@ def test_line(db: Session = Depends(get_db), _: User = Depends(security.need("ad
     token, to = notify.line_config(db)
     if not (token and to):
         err(422, "LINE_NOT_SET", "ยังไม่ได้ตั้งค่า LINE")
-    ok, info = notify.push(token, to, "ทดสอบการแจ้งเตือนจากระบบคลังสินค้า")
+    ok, info = notify.push(token, to, "ทดสอบการแจ้งเตือนจากระบบคลังสินค้าร้านเครื่องเขียน")
     if not ok:
         err(502, "LINE_FAILED", "ส่งไป LINE ไม่สำเร็จ: " + info[:120])
     return {"ok": True}
@@ -374,7 +374,7 @@ def export_all(db: Session = Depends(get_db), user: User = Depends(security.need
     from ..db import Base
     wb = Workbook(write_only=True)
     info = wb.create_sheet("README")
-    info.append(["สำรองข้อมูลระบบคลังสินค้า", datetime.now().strftime("%Y-%m-%d %H:%M")])
+    info.append(["สำรองข้อมูลระบบคลังสินค้าร้านเครื่องเขียน", datetime.now().strftime("%Y-%m-%d %H:%M")])
     info.append(["ไม่รวม", "รูปสินค้า รหัสผ่าน และคีย์ AI/LINE (ต้องตั้งค่าใหม่ถ้าย้ายระบบ)"])
     counts = []
     for table in Base.metadata.sorted_tables:

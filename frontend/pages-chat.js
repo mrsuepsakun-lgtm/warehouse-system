@@ -5,7 +5,7 @@
   const { Vue, html, Api, store, can, errText, go, page, Icon } = window.WH;
   const { ref, onMounted, nextTick } = Vue;
 
-  const SUGGEST = ['ของใกล้หมดมีอะไรบ้าง', 'สินค้าใกล้หมดอายุ 30 วัน', 'ยอดขาย 7 วัน', 'น้ำดื่ม เหลือเท่าไร',
+  const SUGGEST = ['ของใกล้หมดมีอะไรบ้าง', 'สินค้าใกล้หมดอายุ 30 วัน', 'ยอดขาย 7 วัน', 'กาวแท่ง เหลือเท่าไร',
     'ใบสั่งขายค้างส่ง', 'ใบสั่งซื้อค้างรับ', 'สรุปภาพรวมวันนี้', 'วิธีตรวจนับสต็อก'];
   const KEY = () => 'wh-chat-' + ((store.me && store.me.username) || '');
 

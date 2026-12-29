@@ -274,7 +274,7 @@
       const toMode = (m) => { mode.value = m; msg.value = ''; done.value = ''; };
       function quick(u) { username.value = u; password.value = 'demo1234'; submit(); }
       return () => html`<div class="login"><div class="card">
-        <div class="brand spread" style="color:var(--ink)"><span class="row" style="gap:10px">${Logo()} ระบบคลังสินค้า</span>${LangBtn()}</div>
+        <div class="brand spread" style="color:var(--ink)"><span class="row" style="gap:10px">${Logo()} ระบบคลังสินค้าร้านเครื่องเขียน</span>${LangBtn()}</div>
         ${mode.value === 'login' ? html`
         <h1>เข้าสู่ระบบ</h1>
         ${done.value ? html`<div class="ok-text">${done.value}</div>` : null}
@@ -883,7 +883,7 @@
         const badge = store.unread ? html`<em>${store.unread > 99 ? '99+' : store.unread}</em>` : null;
         return html`<div class="app">
           <aside class="side">
-            <div class="brand">${Logo()}<span>คลังสินค้า<small>${Api.mode === 'demo' ? 'เดโม' : 'Warehouse'}</small></span></div>
+            <div class="brand">${Logo()}<span>คลังเครื่องเขียน<small>${Api.mode === 'demo' ? 'เดโม' : 'Stationery'}</small></span></div>
             <form class="sbox" role="search" onSubmit=${search}>${Icon('search')}<input name="q" id="side-search" placeholder="ค้นหาสินค้า" aria-label="ค้นหาสินค้า" autocomplete="off" /></form>
             <nav>${NAV.map(([g, items]) => {
               const shown = items.filter(allowed);

@@ -24,7 +24,7 @@
       ${hasPrice ? `<td class="n">${l.price == null ? '' : esc(money(l.price))}</td><td class="n">${l.price == null ? '' : esc(money(+l.qty * +l.price))}</td>` : ''}</tr>`).join('');
     const extra = (d.extra || []).filter(Boolean).filter((x) => x[1]).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
     return `<div class="doc">
-      <div class="doc-head"><div><div class="doc-brand">ระบบคลังสินค้า</div>${extra ? `<div class="doc-meta">${extra}</div>` : ''}</div>
+      <div class="doc-head"><div><div class="doc-brand">ระบบคลังสินค้าร้านเครื่องเขียน</div>${extra ? `<div class="doc-meta">${extra}</div>` : ''}</div>
         <div class="doc-title"><h2>${esc(d.title)}</h2><div>เลขที่ <b>${esc(d.doc_no)}</b></div><div>วันที่ ${esc(d.date ? timeTh(d.date) : dateTh(today()))}</div>
           ${d.status ? `<div>สถานะ ${esc(d.status)}</div>` : ''}${window.WH_barcodeSvg(d.doc_no, { height: 34 })}</div></div>
       ${d.party ? `<div class="doc-party"><span>${esc(d.party[0])}</span> <b>${esc(d.party[1] || '-')}</b></div>` : ''}

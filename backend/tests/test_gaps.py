@@ -60,7 +60,7 @@ def test_close_shelf_only_when_empty_and_hidden_afterwards(client):
     assert "Z-99" not in codes
     codes_all = [l["code"] for l in client.get(f"{API}/warehouses/{w['id']}/locations?all=1", headers=h).json()]
     assert "Z-99" in codes_all
-    p = product(client, h, "HOM-001")
+    p = product(client, h, "OFF-001")
     r = client.post(f"{API}/receipts/quick", headers=h, json={"warehouse_id": w["id"], "lines": [
         {"product_id": p["id"], "location_id": new["id"], "qty": 1}]})
     assert r.status_code == 422
@@ -81,7 +81,7 @@ def test_categories_rename_and_delete(client):
     c = client.post(f"{API}/categories", headers=h, json={"name": "เครื่องเขียน"}).json()
     assert client.post(f"{API}/categories", headers=h, json={"name": "เครื่องเขียน"}).status_code == 409
     assert client.put(f"{API}/categories/{c['id']}", headers=h, json={"name": "เครื่องเขียน/สำนักงาน"}).json()["name"] == "เครื่องเขียน/สำนักงาน"
-    used = [x for x in client.get(f"{API}/categories", headers=h).json() if x["name"] == "เครื่องดื่ม"][0]
+    used = [x for x in client.get(f"{API}/categories", headers=h).json() if x["name"] == "กาวและเทป"][0]
     assert client.delete(f"{API}/categories/{used['id']}", headers=h).status_code == 409
     assert client.delete(f"{API}/categories/{c['id']}", headers=h).status_code == 200
 
@@ -90,10 +90,10 @@ def test_categories_rename_and_delete(client):
 def test_customer_return_adds_stock_without_changing_cost(client):
     h = login(client, "admin")
     w, bins = first_wh(client, h)
-    p = product(client, h, "HOM-001")
+    p = product(client, h, "OFF-001")
     before, cost = on_hand(client, h, p["id"]), Decimal(p["cost_price"])
     r = client.post(f"{API}/receipts/quick", headers=h, json={
-        "warehouse_id": w["id"], "kind": "RETURN", "supplier_name": "ร้านป้าแดง", "note": "แพ็กเกจบุบ",
+        "warehouse_id": w["id"], "kind": "RETURN", "supplier_name": "โรงเรียนบ้านหนองแสง", "note": "แพ็กเกจบุบ",
         "lines": [{"product_id": p["id"], "location_id": bins[0]["id"], "qty": 2, "unit_cost": 1}]})
     assert r.status_code == 200, r.text
     assert r.json()["doc_no"].startswith("RT") and r.json()["kind"] == "RETURN"
@@ -107,8 +107,8 @@ def test_customer_return_adds_stock_without_changing_cost(client):
 def test_supplier_return_needs_purchasing_permission(client):
     h = login(client, "staff")
     w, _ = first_wh(client, h)
-    p = product(client, h, "HOM-001")
-    body = {"type": "RETURN", "warehouse_id": w["id"], "customer_name": "บริษัท บ้านสะอาด จำกัด",
+    p = product(client, h, "OFF-001")
+    body = {"type": "RETURN", "warehouse_id": w["id"], "customer_name": "บริษัท ศิลป์สยาม อาร์ตซัพพลาย จำกัด",
             "lines": [{"product_id": p["id"], "qty": 1}]}
     assert client.post(f"{API}/issues/quick", headers=h, json=body).status_code == 403
     m = login(client, "manager")
@@ -121,7 +121,7 @@ def test_supplier_return_needs_purchasing_permission(client):
 def test_writeoff_needs_reason_and_permission_and_takes_chosen_lot(client):
     m = login(client, "manager")
     w, _ = first_wh(client, m)
-    p = product(client, m, "BEV-001")
+    p = product(client, m, "GLU-001")
     bal = [b for b in client.get(f"{API}/stock?product_id={p['id']}&warehouse_id={w['id']}", headers=m).json()
            if b["location_kind"] == "bin"]
     late = sorted(bal, key=lambda b: b["exp_date"] or "")[-1]   # not the lot FEFO would take
@@ -146,7 +146,7 @@ def test_writeoff_needs_reason_and_permission_and_takes_chosen_lot(client):
 def test_sale_cannot_choose_lot(client):
     h = login(client, "admin")
     w, bins = first_wh(client, h)
-    p = product(client, h, "HOM-001")
+    p = product(client, h, "OFF-001")
     r = client.post(f"{API}/issues/quick", headers=h, json={"type": "SALE", "warehouse_id": w["id"], "lines": [
         {"product_id": p["id"], "qty": 1, "location_id": bins[0]["id"]}]})
     assert r.status_code == 422
@@ -155,7 +155,7 @@ def test_sale_cannot_choose_lot(client):
 def test_cancelled_return_leaves_report(client):
     h = login(client, "admin")
     w, bins = first_wh(client, h)
-    p = product(client, h, "HOM-001")
+    p = product(client, h, "OFF-001")
     r = client.post(f"{API}/receipts/quick", headers=h, json={"warehouse_id": w["id"], "kind": "RETURN", "lines": [
         {"product_id": p["id"], "location_id": bins[0]["id"], "qty": 1}]}).json()
     assert client.post(f"{API}/receipts/{r['id']}/cancel", headers=h).status_code == 200
@@ -167,17 +167,17 @@ def test_cancelled_return_leaves_report(client):
 def test_packs_saved_and_found_by_barcode(client):
     h = login(client, "admin")
     units = {u["code"]: u["id"] for u in client.get(f"{API}/units", headers=h).json()}
-    p = product(client, h, "BEV-002")
+    p = product(client, h, "PEN-001")
     r = client.put(f"{API}/products/{p['id']}", headers=h, json={"packs": [
         {"unit_id": units["CS"], "factor": 24, "barcode": "18851000000021"}, {"unit_id": units["PK"], "factor": 6}]})
     assert r.status_code == 200, r.text
     assert [(x["unit"]["code"], Decimal(x["factor"])) for x in r.json()["packs"]] == [("PK", 6), ("CS", 24)]
     got = client.get(f"{API}/products/by-barcode/18851000000021", headers=h).json()
     assert got["id"] == p["id"] and Decimal(got["scanned_pack"]["factor"]) == 24
-    assert client.get(f"{API}/products/by-barcode/BEV-002", headers=h).json()["scanned_pack"] is None
+    assert client.get(f"{API}/products/by-barcode/PEN-001", headers=h).json()["scanned_pack"] is None
     assert [x["id"] for x in client.get(f"{API}/products?q=18851000000021", headers=h).json()] == [p["id"]]
     # the same barcode on another product, or the base unit as a pack, is refused
-    other = product(client, h, "BEV-001")
+    other = product(client, h, "GLU-001")
     assert client.put(f"{API}/products/{other['id']}", headers=h, json={"barcodes": ["18851000000021"]}).status_code == 409
     assert client.put(f"{API}/products/{other['id']}", headers=h, json={"packs": [
         {"unit_id": units["CS"], "factor": 2, "barcode": "18851000000021"}]}).status_code == 409
@@ -264,3 +264,31 @@ def test_long_scanned_code_is_refused_cleanly(client):
     assert r.status_code in (200, 201), r.text
     found = client.get(f"{API}/products/by-barcode/" + "https%3A%2F%2Fexample.com%2Fp%2F123", headers=owner_headers)
     assert found.status_code == 200 and found.json()["sku"] == "QR-OK", found.text
+
+
+def test_restyle_renames_untouched_grocery_sample_only(session_factory, seeded):
+    """The one-time switch renames old sample rows that nobody changed, keeps ids and stock, and runs once."""
+    from app import restyle
+    from app.models import Category, Product, Setting, Supplier
+    with session_factory() as db:
+        db.execute(text("DELETE FROM settings WHERE key = 'sample_theme'"))
+        glue = db.scalar(select(Product).where(Product.sku == "GLU-001"))
+        pen = db.scalar(select(Product).where(Product.sku == "PEN-001"))
+        old_cat = Category(name="เครื่องดื่ม")
+        db.add(old_cat)
+        db.flush()
+        glue.sku, glue.name, glue.category_id = "BEV-001", "น้ำดื่ม 600 มล. (แพ็ก 12)", old_cat.id  # untouched old sample
+        pen.sku, pen.name = "BEV-002", "กาแฟเย็นของฉัน"                                              # renamed by a person
+        sup = db.scalar(select(Supplier).where(Supplier.code == "SUP-01"))
+        sup.name = "บริษัท น้ำใส เบฟเวอเรจ จำกัด"
+        gid = glue.id
+        db.commit()
+    assert restyle.run(session_factory) == "renamed 1"
+    with session_factory() as db:
+        g = db.get(Product, gid)
+        assert g.sku == "GLU-001" and g.name.startswith("กาวแท่ง") and g.category.name == "กาวและเทป"
+        assert db.scalar(select(Product).where(Product.sku == "BEV-002")).name == "กาแฟเย็นของฉัน"
+        assert not db.scalar(select(Category).where(Category.name == "เครื่องดื่ม"))
+        assert db.scalar(select(Supplier).where(Supplier.code == "SUP-01")).name.startswith("บริษัท ปากกาไทย")
+        assert db.get(Setting, "sample_theme")
+    assert restyle.run(session_factory) == "already done"

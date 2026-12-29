@@ -1,6 +1,6 @@
 {
-  "name": "ระบบคลังสินค้า",
-  "short_name": "คลังสินค้า",
+  "name": "ระบบคลังสินค้าร้านเครื่องเขียน",
+  "short_name": "คลังเครื่องเขียน",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#121a2f",
