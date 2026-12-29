@@ -217,7 +217,7 @@
             ${x.status === 'picking' ? html`<button class="main" onClick=${() => go('wave-' + x.wave_id)}>ไปที่รอบหยิบ</button>` : null}
             ${x.status === 'picked' && can('pick.run') ? html`<div class="grid2"><label><span>จำนวนกล่อง</span><input id="so-boxes" inputmode="numeric" value=${boxes.value} onInput=${(e) => (boxes.value = e.target.value)} /></label></div>
               <button class="main" disabled=${busy.value || !(+boxes.value >= 1)} onClick=${() => act('pack', { boxes: +boxes.value }, 'แพ็กแล้ว')}>แพ็กเสร็จ</button>` : null}
-            ${x.status === 'packed' && can('pick.run') ? html`<div class="grid2"><label><span>ส่งทาง</span><input id="so-carrier" value=${carrier.value} onInput=${(e) => (carrier.value = e.target.value)} placeholder="เช่น ไปรษณีย์ไทย, Kerry, รถร้าน" /></label>
+            ${x.status === 'packed' && can('pick.run') ? html`<div class="grid2"><label><span>ส่งทาง</span><input id="so-carrier" value=${carrier.value} onInput=${(e) => (carrier.value = e.target.value)} placeholder="เช่น ไปรษณีย์, ขนส่งเอกชน, รถร้าน" /></label>
               <label><span>เลขพัสดุ</span><input id="so-track" value=${tracking.value} onInput=${(e) => (tracking.value = e.target.value)} placeholder="ไม่บังคับ" /></label></div>
               <button class="main" disabled=${busy.value} onClick=${() => act('ship', { carrier: carrier.value || null, tracking_no: tracking.value || null }, 'ส่งของแล้ว ตัดสต็อกเรียบร้อย')}>ยืนยันส่งของ</button>` : null}
             ${x.status === 'shipped' ? html`<div class="muted">ส่งแล้วเมื่อ ${timeTh(x.shipped_at)}</div>` : null}

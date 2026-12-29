@@ -220,7 +220,7 @@
         <form onSubmit=${enter}>
           <label><span>สแกนบาร์โค้ด หรือพิมพ์ชื่อ / SKU</span>
             <div class="scan-row">
-              <input id="scan-input" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder=${props.placeholder || 'เช่น 8851000000000 หรือ ข้าว'}
+              <input id="scan-input" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder=${props.placeholder || 'เช่น 8851000000000 หรือ ปากกา'}
                 value=${q.value} onInput=${(e) => (q.value = e.target.value)} onFocus=${() => (open.value = true)} />
               <button type="button" id="scan-camera" class="cam-btn" aria-label="สแกนด้วยกล้อง" title="สแกนด้วยกล้อง" onClick=${camera}>${Icon('camera')}</button>
             </div></label>
@@ -645,7 +645,7 @@
       return () => html`
         <h1>รับสินค้าเข้า</h1>
         <div class="panel">
-          <label><span>ผู้จำหน่าย</span><input id="gr-supplier" value=${supplier.value} onInput=${(e) => (supplier.value = e.target.value)} placeholder="เช่น บริษัท ส่งดี จำกัด" /></label>
+          <label><span>ผู้จำหน่าย</span><input id="gr-supplier" value=${supplier.value} onInput=${(e) => (supplier.value = e.target.value)} placeholder="เช่น บริษัท ปากกาไทย ซัพพลาย จำกัด" /></label>
           <${ProductPicker} onPick=${add} />
           <div class="lines">${lines.value.map((l, i) => html`<div class="line">
             <div class="head"><div class="with-img"><${ProductImg} p=${l.product} cls="sm" /><div><b>${l.product.name}</b><br/><small class="muted">${l.product.sku}${l.product.track_expiry ? ' · ต้องระบุล็อตและวันหมดอายุ' : ''}</small></div></div>
