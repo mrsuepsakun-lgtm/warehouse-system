@@ -32,7 +32,7 @@
         <tbody>${rows}</tbody>
         ${hasPrice && d.total != null ? `<tfoot><tr><td colspan="6" class="n"><b>รวมทั้งสิ้น</b></td><td class="n"><b>${esc(money(d.total))}</b></td></tr></tfoot>` : ''}</table>
       ${d.note ? `<div class="doc-note">หมายเหตุ: ${esc(d.note)}</div>` : ''}
-      <div class="doc-sign">${(d.sign || ['ผู้ส่ง', 'ผู้รับ']).map((s) => `<div><div class="line"></div><div>(${'.'.repeat(30)})</div><div>${esc(s)}</div><div>วันที่ ......../......../........</div></div>`).join('')}</div>
+      <div class="doc-sign">${(d.sign || ['ผู้ส่ง', 'ผู้รับ']).map((s) => `<div><div class="sign-line"></div><div>(${'.'.repeat(30)})</div><div>${esc(s)}</div><div>วันที่ ......../......../........</div></div>`).join('')}</div>
       <div class="doc-foot">พิมพ์เมื่อ ${esc(timeTh(nowLocal()))}</div></div>`;
   }
 

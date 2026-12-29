@@ -311,7 +311,7 @@ details.gen{margin-top:10px}details.gen summary{cursor:pointer;color:var(--acc);
 /* print sheet: documents and barcode labels */
 .print-layer{position:fixed;inset:0;z-index:90;background:#e8ebf2;overflow:auto;padding-bottom:40px}
 .print-bar{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;background:var(--navy);color:#fff;z-index:2}
-.print-bar button{min-height:40px}
+.print-bar button{min-height:40px}.print-bar #print-close{color:var(--ink)}
 .print-sheet{background:#fff;color:#111;width:210mm;max-width:calc(100% - 16px);margin:12px auto;padding:12mm;box-shadow:0 2px 12px rgba(0,0,0,.15);font-size:13px}
 .doc-head{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:10px}
 .doc-brand{font-weight:700;font-size:16px}.doc-meta div{display:flex;gap:6px}.doc-meta span{color:#555}
@@ -320,7 +320,7 @@ details.gen{margin-top:10px}details.gen summary{cursor:pointer;color:var(--acc);
 .doc-table{width:100%;border-collapse:collapse}.doc-table th,.doc-table td{border:1px solid #999;padding:5px 6px;text-align:left}
 .doc-table th{background:#f0f0f0}.doc-table .n{text-align:right}.doc-table .c{text-align:center;width:28px}
 .doc-note{margin-top:8px}.doc-sign{display:flex;justify-content:space-around;gap:20px;margin-top:40px;text-align:center}
-.doc-sign .line{height:28px}.doc-foot{margin-top:24px;color:#777;font-size:11px;text-align:right}
+.doc-sign .sign-line{height:28px;border-bottom:1px solid #111;width:180px;margin:0 auto 4px}.doc-foot{margin-top:24px;color:#777;font-size:11px;text-align:right}
 .labels{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .labels.big{grid-template-columns:repeat(2,1fr)}
 .label{border:1px dashed #999;border-radius:6px;padding:6px 8px;display:flex;flex-direction:column;gap:2px;break-inside:avoid;page-break-inside:avoid;min-height:34mm}
